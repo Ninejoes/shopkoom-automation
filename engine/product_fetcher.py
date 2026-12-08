@@ -54,12 +54,10 @@ def fetch_shopkoom_products(timeout: int = 20) -> list[ShopKoomProduct]:
 
 
 def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None:
-    """Pick a product from shopkoom.online that was not recently posted."""
+    """Pick a product from shopkoom.online, preferring items with real /media/products/ images."""
     products = fetch_shopkoom_products()
     if not products:
         return None
     recent = set(recent_urls or [])
-    for prod in products:
-        if prod.url not in recent:
-            return prod
-    return products[0]
+    ordered = sorted(products, key=lambda p: ("/media/products/" not in p.image_url, p.url in recent))
+    return ordered[0]
