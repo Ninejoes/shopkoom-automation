@@ -14,7 +14,7 @@ from engine.pipeline import run_comment_responder_pipeline, run_publish_pipeline
 
 def main() -> None:
     p = argparse.ArgumentParser(description="ShopKoom Facebook Page Automation")
-    p.add_argument("--mode", choices=["photo-post", "reel", "reply-comments"], default="photo-post")
+    p.add_argument("--mode", choices=["photo-post", "photo", "reel", "reply-comments"], default="photo-post")
     p.add_argument("--topic", type=str, default=None)
     p.add_argument("--output", "-o", type=Path, default=None)
     p.add_argument("--publish", action="store_true")

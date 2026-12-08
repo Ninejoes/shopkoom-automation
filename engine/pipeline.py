@@ -10,8 +10,12 @@ from engine.comment_responder import process_pending_comments
 from engine.content_writer import select_next_shopkoom_post
 from engine.fb_publisher import publish_fb_photo_post, publish_fb_reel
 from engine.history_store import load_posted_titles, record_posted_item
-from engine.media_renderer import render_shopkoom_photo_card, render_shopkoom_reel
 from engine.yt_publisher import publish_youtube_short_safe
+
+
+def _renderers():
+    from engine.media_renderer import render_shopkoom_photo_card, render_shopkoom_reel
+    return render_shopkoom_photo_card, render_shopkoom_reel
 
 
 def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None = None, output_path: Path | None = None, publish: bool = False, history_path: Path | None = None) -> dict[str, str]:
@@ -26,7 +30,7 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
         if mode == "reel":
             out = output_path or (repo_root / "outputs" / "shopkoom-reel.mp4")
             tmp_mp4 = work_dir / "reel.mp4"
-            _, dur = render_shopkoom_reel(post=post, fonts_dir=fonts_dir, work_dir=work_dir, output_path=tmp_mp4)
+            _, dur = _renderers()[1](post=post, fonts_dir=fonts_dir, work_dir=work_dir, output_path=tmp_mp4)
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(tmp_mp4, out)
             duration = f"{dur:.1f}s"
@@ -34,7 +38,7 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
             yt = publish_youtube_short_safe(out, post) if publish else "render_only"
         else:
             out = output_path or (repo_root / "outputs" / "shopkoom-photo.png")
-            render_shopkoom_photo_card(post=post, fonts_dir=fonts_dir, output_path=out)
+            _renderers()[0](post=post, fonts_dir=fonts_dir, output_path=out)
             fb = publish_fb_photo_post(out, post) if publish else "render_only"
             yt = "skip_photo_post"
 
