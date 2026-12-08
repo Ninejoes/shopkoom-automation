@@ -1,0 +1,91 @@
+name: ShopKoom Facebook Publisher
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+    - cron: '30 5 * * *'
+    - cron: '30 9 * * *'
+    - cron: '0 13 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Slot mode (photo-post or reel)'
+        type: choice
+        options:
+          - photo-post
+          - reel
+        default: photo-post
+        required: true
+      topic:
+        description: 'Optional custom ShopKoom topic'
+        required: false
+        default: ''
+      publish:
+        description: 'Publish to ShopKoom Facebook Page'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shopkoom-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  render-and-publish-shopkoom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ffmpeg if missing
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo timeout 420 apt-get update
+            sudo timeout 420 apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+      - name: Run ShopKoom Publisher
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          SHOPKOOM_URL: ${{ secrets.SHOPKOOM_URL || 'https://shopkoom.online' }}
+        run: |
+          EFF_MODE="${{ inputs.mode }}"
+          SHOULD_PUBLISH="${{ inputs.publish }}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            SHOULD_PUBLISH="true"
+            case "${{ github.event.schedule }}" in
+              "30 2 * * *"|"30 9 * * *") EFF_MODE="photo-post" ;;
+              "30 5 * * *"|"0 13 * * *") EFF_MODE="reel" ;;
+            esac
+          fi
+          TOPIC_ARG=()
+          if [ -n "${{ inputs.topic }}" ]; then
+            TOPIC_ARG=(--topic "${{ inputs.topic }}")
+          fi
+          PUB_ARG=()
+          if [ "$SHOULD_PUBLISH" = "true" ]; then
+            PUB_ARG=(--publish)
+          fi
+          .venv/bin/python main.py --mode "$EFF_MODE" "${TOPIC_ARG[@]}" "${PUB_ARG[@]}"
+      - name: Record published topic
+        if: github.event_name == 'schedule' || inputs.publish == true
+        run: |
+          if [ -n "$(git status --porcelain history/posted_items.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add history/posted_items.json
+            git commit -m "chore: record ShopKoom post [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          fi
