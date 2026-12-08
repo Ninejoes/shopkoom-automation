@@ -18,6 +18,7 @@ class ShopKoomProduct:
     title: str
     summary: str
     image_url: str
+    price_text: str = ""
 
 
 def fetch_shopkoom_products(timeout: int = 20) -> list[ShopKoomProduct]:
@@ -53,18 +54,24 @@ def fetch_shopkoom_products(timeout: int = 20) -> list[ShopKoomProduct]:
     return products
 
 
-def _fetch_real_product_image(product_url: str, fallback_img: str, timeout: int = 15) -> str:
-    """Fetch the real product photo (e.g. SP-xxx.webp or -g1.webp) from the product detail page."""
+def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 15) -> tuple[str, str]:
+    """Fetch the real product photo and lowest price (e.g. ฿589) from the product detail page."""
+    img_url = fallback_img
+    price_text = ""
     try:
         r = requests.get(product_url, timeout=timeout, headers={"User-Agent": "ShopKoomBot/1.0"})
         r.raise_for_status()
         imgs = re.findall(r"(?:https://shopkoom\.online)?(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", r.text)
         for path in imgs:
             if "-koom-" not in path:
-                return f"{BASE_URL}{path}"
+                img_url = f"{BASE_URL}{path}"
+                break
+        prices = [int(p.replace(",", "")) for p in re.findall(r"฿([0-9,]+)", r.text) if int(p.replace(",", "")) >= 20]
+        if prices:
+            price_text = f"฿{min(prices):,}"
     except Exception as exc:
-        logger.warning("Failed to fetch detail image for %s: %s", product_url, exc)
-    return fallback_img
+        logger.warning("Failed to fetch detail for %s: %s", product_url, exc)
+    return img_url, price_text
 
 
 def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None:
@@ -75,5 +82,5 @@ def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None
     recent = set(recent_urls or [])
     ordered = sorted(products, key=lambda p: ("/media/products/" not in p.image_url, p.url in recent))
     chosen = ordered[0]
-    chosen.image_url = _fetch_real_product_image(chosen.url, chosen.image_url)
+    chosen.image_url, chosen.price_text = _fetch_product_details(chosen.url, chosen.image_url)
     return chosen

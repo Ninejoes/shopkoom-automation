@@ -49,6 +49,7 @@ class ShopKoomPost:
     source_url: str
     beats: list[ShopKoomBeat] = field(default_factory=list)
     product_image_url: str = ""
+    price_text: str = ""
 
 
 SHOPKOOM_EPISODES: list[dict[str, Any]] = [
@@ -243,22 +244,25 @@ def select_next_shopkoom_post(
                             source_url=prod.url,
                             beats=beats,
                             product_image_url=prod.image_url,
+                            price_text=prod.price_text,
                         )
+            price_msg = f" ราคาวันนี้เริ่มต้น {prod.price_text}" if prod.price_text else ""
             return ShopKoomPost(
                 title=clean_cut(prod.title, 90),
                 category="รีวิวสินค้า ShopKoom",
                 summary=clean_cut(prod.summary, 200),
                 bullets=[clean_cut(prod.summary, 95), "เช็กสเปกและข้อจำกัดก่อนตัดสินใจซื้อ", "ดูลิงก์สินค้าและเทียบราคาในคอมเมนต์แรก"],
-                caption=f"🐾 เจ้าคุ้มพาเช็ก: {clean_cut(prod.title, 80)}\n\n{clean_cut(prod.summary, 160)}\n\n👇 กดดูรีวิวเต็มและเช็กราคาล่าสุดได้ที่ลิงก์ในคอมเมนต์แรกเลยครับ!\n\n#ShopKoom #รีวิวสินค้า #ช้อปคุ้ม",
+                caption=f"🐾 เจ้าคุ้มพาเช็ก: {clean_cut(prod.title, 80)}{price_msg}\n\n{clean_cut(prod.summary, 160)}\n\n👇 กดดูรีวิวเต็มและเช็กราคาล่าสุดได้ที่ลิงก์ในคอมเมนต์แรกเลยครับ!\n\n#ShopKoom #รีวิวสินค้า #ช้อปคุ้ม",
                 hashtags=["#ShopKoom", "#รีวิวสินค้า", "#ช้อปคุ้ม"],
                 source_url=prod.url,
                 beats=[
-                    ShopKoomBeat("hook", "เจ้าคุ้มรีวิว", clean_cut(prod.title, 65), "สรุปจุดเด่น-ข้อควรระวังก่อนซื้อ", f"สวัสดีครับ เจ้าคุ้มเอง วันนี้พามาเช็ก {clean_cut(prod.title, 60)} กันครับ"),
-                    ShopKoomBeat("spec", "จุดเด่น", "เช็กสเปกก่อนซื้อ", clean_cut(prod.summary, 90), clean_cut(prod.summary, 160)),
-                    ShopKoomBeat("pros_cons", "ข้อควรเช็ก", "ดูให้ชัวร์ก่อนกดสั่ง", "เทียบราคาและอ่านรีวิวฉบับเต็มบน ShopKoom", "อย่าลืมเช็กรุ่นย่อยและราคาเปรียบเทียบก่อนกดสั่งนะครับ"),
-                    ShopKoomBeat("cta", "พิกัดสินค้า", "ดูลิงก์ในคอมเมนต์แรก", "กดลิงก์ในคอมเมนต์เพื่อเช็กราคาล่าสุดได้เลย", "สนใจเช็กราคาล่าสุด กดลิงก์ในคอมเมนต์แรกได้เลยครับ"),
+                    ShopKoomBeat("hook", "เจ้าคุ้มรีวิว", clean_cut(prod.title, 65), f"คุ้มค่า น่ามีติดบ้าน!{price_msg}", f"ของดีต้องบอกต่อ! เจ้าคุ้มพามาดู {clean_cut(prod.title, 55)}{price_msg} ครับ"),
+                    ShopKoomBeat("spec", "จุดเด่นน่าใช้", "สเปกครบ ใช้งานคุ้ม", clean_cut(prod.summary, 90), clean_cut(prod.summary, 160)),
+                    ShopKoomBeat("pros_cons", "เช็กก่อนซื้อ", "เทียบราคาให้คุ้มที่สุด", "ดูรีวิวและเช็กส่วนลดล่าสุดบน ShopKoom", "เช็กเทียบราคาหลายร้านให้ชัวร์ก่อนกดสั่ง จะได้ไม่จ่ายแพงเกินจริงครับ"),
+                    ShopKoomBeat("cta", "พิกัดสินค้า", f"กดลิงก์ในคอมเมนต์เลย!{price_msg}", "เช็กราคาวันนี้และโปรลดราคาได้ทันที", f"สนใจเช็กราคาล่าสุด{price_msg} กดลิงก์ในคอมเมนต์แรกได้เลยครับ!"),
                 ],
                 product_image_url=prod.image_url,
+                price_text=prod.price_text,
             )
 
     for ep in SHOPKOOM_EPISODES:

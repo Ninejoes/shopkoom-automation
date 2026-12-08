@@ -249,9 +249,15 @@ def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path,
         d = ImageDraw.Draw(canvas)
         f_hook = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 68)
 
-        # Top brand pill
+        # Top brand pill + today's price badge
         d.rounded_rectangle([68, 72, 310, 130], radius=29, fill=(22, 72, 200, 235))
         d.text((96, 82), "SHOPKOOM", font=f_brand, fill=(255, 255, 255, 255))
+        price_text = getattr(post, "price_text", "")
+        if price_text:
+            ptxt = f"ราคาวันนี้ {price_text}"
+            pw = int(f_brand.getlength(ptxt)) + 52
+            d.rounded_rectangle([w - 68 - pw, 72, w - 68, 130], radius=29, fill=(239, 68, 68, 245), outline=(255, 255, 255, 220), width=3)
+            d.text((w - 68 - pw + 26, 82), ptxt, font=f_brand, fill=(255, 255, 255, 255))
 
         # Big outlined Thai headline at top-center
         hy = 230
