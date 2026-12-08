@@ -11,11 +11,50 @@ from zoneinfo import ZoneInfo
 
 import edge_tts
 import numpy as np
+import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from engine.content_writer import ShopKoomPost
 
 VOICE_NAME = "th-TH-NiwatNeural"
+MASCOT_POSES = (
+    "01-welcome.png",
+    "03-product-inspection.png",
+    "04-writing-review.png",
+    "05-recommendation.png",
+)
+
+
+def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = box
+    mw, mh = max(1, x1 - x0), max(1, y1 - y0)
+    im = img.convert("RGBA")
+    im.thumbnail((mw, mh), Image.Resampling.LANCZOS)
+    px = x0 + (mw - im.width) // 2
+    py = y0 + (mh - im.height) // 2
+    canvas.alpha_composite(im, (px, py))
+
+
+def _load_mascot_pose(idx: int) -> Image.Image | None:
+    mascot_dir = Path(__file__).resolve().parent.parent / "assets" / "mascot"
+    pose_name = MASCOT_POSES[idx % len(MASCOT_POSES)]
+    p = mascot_dir / pose_name
+    if p.exists():
+        return Image.open(p).convert("RGBA")
+    return None
+
+
+def _fetch_product_image(url: str, work_dir: Path) -> Image.Image | None:
+    if not (url and url.startswith("http")):
+        return None
+    try:
+        r = requests.get(url, timeout=15, headers={"User-Agent": "ShopKoomBot/1.0"})
+        r.raise_for_status()
+        out = work_dir / "product_img"
+        out.write_bytes(r.content)
+        return Image.open(out).convert("RGBA")
+    except Exception:
+        return None
 
 
 def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
@@ -164,6 +203,7 @@ def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path,
     f_sub = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 34)
     f_cap = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
 
+    prod_img = _fetch_product_image(getattr(post, "product_image_url", ""), work_dir)
     beat_arrays, beat_envs, aligned_wavs = [], [], []
     for idx, beat in enumerate(post.beats):
         wav = work_dir / f"beat_{idx:02d}.wav"
@@ -201,9 +241,15 @@ def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path,
 
         d.line([(108, max(hy + 20, 640)), (968, max(hy + 20, 640))], fill=(255, 99, 36, 80), width=2)
         sy = max(hy + 50, 680)
-        for sl in _wrap_text(beat.bullet or beat.spoken_script, f_sub, 864, max_lines=5):
+        for sl in _wrap_text(beat.bullet or beat.spoken_script, f_sub, 864, max_lines=4):
             d.text((108, sy), sl, font=f_sub, fill=(226, 232, 240, 255))
             sy += 50
+
+        if prod_img is not None:
+            _paste_contain(canvas, prod_img, (108, 960, 560, 1315))
+        mascot_img = _load_mascot_pose(idx)
+        if mascot_img is not None:
+            _paste_contain(canvas, mascot_img, (570 if prod_img is not None else 310, 940, 980 if prod_img is not None else 770, 1325))
 
         d.rounded_rectangle([68, 1384, 1012, 1554], radius=22, fill=(30, 41, 59, 240), outline=(255, 99, 36, 180), width=2)
         cy = 1412

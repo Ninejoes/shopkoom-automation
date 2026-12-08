@@ -49,7 +49,7 @@ def publish_fb_photo_post(image_path: Path, post: ShopKoomPost) -> str:
     pid = r.json().get("post_id") or r.json().get("id") or ""
     fb_url = f"https://www.facebook.com/{pid}" if pid else "published"
     if fb_url.startswith("http"):
-        post_first_comment(fb_url, token)
+        post_first_comment(fb_url, token, post.source_url)
     return fb_url
 
 
@@ -82,5 +82,5 @@ def publish_fb_reel(video_path: Path, post: ShopKoomPost) -> str:
         raise RuntimeError(f"FB Reel FINISH failed ({fr.status_code}): {fr.text[:300]}")
     pid = fr.json().get("post_id") or fr.json().get("video_id") or vid
     fb_url = f"https://www.facebook.com/{pid}"
-    post_first_comment(fb_url, token)
+    post_first_comment(fb_url, token, post.source_url)
     return fb_url

@@ -48,6 +48,7 @@ class ShopKoomPost:
     hashtags: list[str]
     source_url: str
     beats: list[ShopKoomBeat] = field(default_factory=list)
+    product_image_url: str = ""
 
 
 SHOPKOOM_EPISODES: list[dict[str, Any]] = [
@@ -204,6 +205,61 @@ def select_next_shopkoom_post(
                     source_url=f"gemini://{topic_prompt.strip()[:30]}",
                     beats=beats,
                 )
+
+    if not (topic_prompt and topic_prompt.strip()):
+        from engine.product_fetcher import pick_product
+
+        prod = pick_product()
+        if prod is not None:
+            if key:
+                sys_p = (
+                    "คุณคือ 'เจ้าคุ้ม (Koom)' แมวสีฟ้าผู้เชี่ยวชาญรีวิวสินค้าของเว็บ ShopKoom "
+                    "เขียนบทคลิปสั้นรีวิวสินค้า 4 Beats (hook, spec, pros_cons, cta) แบบกระชับ จริงใจ ไม่อวยเวอร์ "
+                    "ห้ามใส่ลิงก์ URL ในแคปชัน (ให้บอกดูลิงก์สินค้าในคอมเมนต์แรก) และใส่ hashtags ไม่เกิน 5 อัน ตอบเป็น JSON เท่านั้น: "
+                    '{"title":"...","category":"รีวิวสินค้า ShopKoom","summary":"...","bullets":["1","2","3"],"hashtags":["#ShopKoom","#รีวิวสินค้า",...],"caption":"...","beats":[{"beat_id":"hook","tag":"...","headline":"...","bullet":"...","spoken_script":"..."}]}'
+                )
+                obj = _call_gemini_json(sys_p, f"สินค้า: {prod.title}\nรายละเอียด: {prod.summary[:600]}", key)
+                if obj and obj.get("title") and len(obj.get("beats") or []) >= 4:
+                    tags = [str(t) for t in (obj.get("hashtags") or []) if str(t).startswith("#")][:5] or ["#ShopKoom", "#รีวิวสินค้า", "#ช้อปคุ้ม"]
+                    cap = re.sub(r"https?://\S+", "", str(obj.get("caption", ""))).strip()
+                    beats = [
+                        ShopKoomBeat(
+                            beat_id=str(b.get("beat_id", f"b{i}")),
+                            tag=clean_cut(str(b.get("tag", "ShopKoom")), 20),
+                            headline=clean_cut(str(b.get("headline", "")), 70),
+                            bullet=clean_cut(str(b.get("bullet", "")), 95),
+                            spoken_script=clean_cut(str(b.get("spoken_script", "")), 190),
+                        )
+                        for i, b in enumerate(obj["beats"][:4])
+                    ]
+                    if all(b.spoken_script for b in beats):
+                        return ShopKoomPost(
+                            title=clean_cut(str(obj["title"]).strip(), 90),
+                            category=str(obj.get("category", "รีวิวสินค้า ShopKoom")),
+                            summary=clean_cut(str(obj.get("summary", "")).strip(), 200),
+                            bullets=[str(x) for x in (obj.get("bullets") or [])][:3],
+                            caption=cap,
+                            hashtags=tags,
+                            source_url=prod.url,
+                            beats=beats,
+                            product_image_url=prod.image_url,
+                        )
+            return ShopKoomPost(
+                title=clean_cut(prod.title, 90),
+                category="รีวิวสินค้า ShopKoom",
+                summary=clean_cut(prod.summary, 200),
+                bullets=[clean_cut(prod.summary, 95), "เช็กสเปกและข้อจำกัดก่อนตัดสินใจซื้อ", "ดูลิงก์สินค้าและเทียบราคาในคอมเมนต์แรก"],
+                caption=f"🐾 เจ้าคุ้มพาเช็ก: {clean_cut(prod.title, 80)}\n\n{clean_cut(prod.summary, 160)}\n\n👇 กดดูรีวิวเต็มและเช็กราคาล่าสุดได้ที่ลิงก์ในคอมเมนต์แรกเลยครับ!\n\n#ShopKoom #รีวิวสินค้า #ช้อปคุ้ม",
+                hashtags=["#ShopKoom", "#รีวิวสินค้า", "#ช้อปคุ้ม"],
+                source_url=prod.url,
+                beats=[
+                    ShopKoomBeat("hook", "เจ้าคุ้มรีวิว", clean_cut(prod.title, 65), "สรุปจุดเด่น-ข้อควรระวังก่อนซื้อ", f"สวัสดีครับ เจ้าคุ้มเอง วันนี้พามาเช็ก {clean_cut(prod.title, 60)} กันครับ"),
+                    ShopKoomBeat("spec", "จุดเด่น", "เช็กสเปกก่อนซื้อ", clean_cut(prod.summary, 90), clean_cut(prod.summary, 160)),
+                    ShopKoomBeat("pros_cons", "ข้อควรเช็ก", "ดูให้ชัวร์ก่อนกดสั่ง", "เทียบราคาและอ่านรีวิวฉบับเต็มบน ShopKoom", "อย่าลืมเช็กรุ่นย่อยและราคาเปรียบเทียบก่อนกดสั่งนะครับ"),
+                    ShopKoomBeat("cta", "พิกัดสินค้า", "ดูลิงก์ในคอมเมนต์แรก", "กดลิงก์ในคอมเมนต์เพื่อเช็กราคาล่าสุดได้เลย", "สนใจเช็กราคาล่าสุด กดลิงก์ในคอมเมนต์แรกได้เลยครับ"),
+                ],
+                product_image_url=prod.image_url,
+            )
 
     for ep in SHOPKOOM_EPISODES:
         norm = re.sub(r"\s+", "", ep["title"].lower())[:28]
