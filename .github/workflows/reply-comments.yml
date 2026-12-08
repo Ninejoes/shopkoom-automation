@@ -1,0 +1,48 @@
+name: ShopKoom Comment Auto-Responder
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        default: false
+  schedule:
+    - cron: '*/30 1-16 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shopkoom-comment-reply
+  cancel-in-progress: false
+
+jobs:
+  reply-comments:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet requests
+      - name: Reply to Facebook comments
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          DRY_ARG=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then DRY_ARG="--dry-run"; fi
+          python main.py --mode reply-comments $DRY_ARG
+      - name: Persist replied comments
+        run: |
+          if [ -n "$(git status --porcelain history/replied_comments.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add history/replied_comments.json
+            git commit -m "chore: record replied comments [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          fi
