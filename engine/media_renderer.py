@@ -148,6 +148,20 @@ def render_shopkoom_photo_card(*, post: ShopKoomPost, fonts_dir: Path, output_pa
     top_r = f"ShopKoom • {today}"
     d.text((w - 56 - f_meta.getlength(top_r), 65), top_r, font=f_meta, fill=(253, 186, 116, 255))
 
+    price_text = getattr(post, "price_text", "")
+    if price_text:
+        ptxt = f"ราคาวันนี้ {price_text}"
+        p_w = int(f_tag.getlength(ptxt)) + 44
+        d.rounded_rectangle([w - 56 - p_w, 106, w - 56, 154], radius=16, fill=(239, 68, 68, 245), outline=(255, 255, 255, 220), width=2)
+        d.text((w - 56 - p_w + 22, 113), ptxt, font=f_tag, fill=(255, 255, 255, 255))
+
+    prod_img = _fetch_product_image(getattr(post, "product_image_url", ""), output_path.parent)
+    if prod_img is not None:
+        _paste_contain(canvas, prod_img, (56, 760, 620, 1220))
+    mascot_img = _load_mascot_pose(3)
+    if mascot_img is not None:
+        _paste_contain(canvas, mascot_img, (630 if prod_img is not None else 340, 790, 1024 if prod_img is not None else 740, 1230))
+
     y = 156
     for line in _wrap_text(post.title, f_bold, w - 112, max_lines=3):
         d.text((56, y), line, font=f_bold, fill=(248, 250, 252, 255))
