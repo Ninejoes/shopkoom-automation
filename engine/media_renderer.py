@@ -89,6 +89,37 @@ def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: i
     return lines[:max_lines]
 
 
+def _draw_studio_bg(w: int, h: int) -> Image.Image:
+    """Bright lifestyle/studio tabletop background (light wall + clean white/wood table)."""
+    bg = Image.new("RGBA", (w, h), (236, 240, 246, 255))
+    d = ImageDraw.Draw(bg)
+    # Soft studio wall gradient
+    for y in range(0, int(h * 0.68), 8):
+        t = y / (h * 0.68)
+        c = int(238 - 18 * t)
+        d.rectangle([0, y, w, y + 8], fill=(c, c + 4, c + 10, 255))
+    # Clean tabletop surface
+    table_y = int(h * 0.66)
+    d.rectangle([0, table_y, w, h], fill=(247, 248, 250, 255))
+    d.line([(0, table_y), (w, table_y)], fill=(212, 220, 232, 255), width=4)
+    # Soft warm studio glow
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([w // 2 - 420, 140, w // 2 + 420, 920], fill=(255, 255, 255, 110))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=80))
+    return Image.alpha_composite(bg, glow)
+
+
+def _draw_outlined_text(
+    d: ImageDraw.ImageDraw,
+    pos: tuple[float, float],
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: tuple[int, int, int, int],
+    stroke_fill: tuple[int, int, int, int] = (255, 255, 255, 255),
+    stroke_width: int = 8,
+) -> None:
+    d.text(pos, text, font=font, fill=fill, stroke_width=stroke_width, stroke_fill=stroke_fill)
 def _draw_bg(w: int, h: int) -> Image.Image:
     bg = Image.new("RGBA", (w, h), (15, 23, 38, 255))
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -214,48 +245,58 @@ def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path,
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
         aligned_wavs.append(pad_wav)
 
-        canvas = _draw_bg(w, h)
+        canvas = _draw_studio_bg(w, h)
         d = ImageDraw.Draw(canvas)
-        d.rounded_rectangle([68, 72, 124, 128], radius=14, fill=(255, 99, 36, 255))
-        d.text((80, 80), "SK", font=f_brand, fill=(255, 255, 255, 255))
-        d.text((140, 82), "SHOPKOOM", font=f_brand, fill=(248, 250, 252, 255))
+        f_hook = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 68)
 
-        px = 68
-        for i in range(len(post.beats)):
-            active = i == idx
-            d.rounded_rectangle([px, 168, px + 72, 214], radius=12, fill=(255, 99, 36, 255) if active else (24, 34, 48, 230), outline=(255, 99, 36, 200), width=2)
-            lbl = f"0{i + 1}"
-            d.text((px + (72 - f_step.getlength(lbl)) / 2, 175), lbl, font=f_step, fill=(255, 255, 255, 255) if active else (148, 163, 184, 255))
-            px += 86
+        # Top brand pill
+        d.rounded_rectangle([68, 72, 310, 130], radius=29, fill=(22, 72, 200, 235))
+        d.text((96, 82), "SHOPKOOM", font=f_brand, fill=(255, 255, 255, 255))
 
-        d.rounded_rectangle([68, 260, 1012, 1340], radius=28, fill=(24, 34, 48, 245), outline=(255, 99, 36, 175), width=3)
-        d.rounded_rectangle([68, 300, 78, 1300], radius=5, fill=(255, 99, 36, 255))
-        tw = int(f_step.getlength(beat.tag)) + 36
-        d.rounded_rectangle([108, 306, 108 + tw, 356], radius=12, fill=(255, 99, 36, 40), outline=(255, 99, 36, 210), width=2)
-        d.text((126, 314), beat.tag, font=f_step, fill=(255, 145, 77, 255))
+        # Big outlined Thai headline at top-center
+        hy = 230
+        for hl in _wrap_text(beat.headline or post.title, f_hook, 940, max_lines=3):
+            tw = f_hook.getlength(hl)
+            _draw_outlined_text(
+                d,
+                ((w - tw) / 2, hy),
+                hl,
+                f_hook,
+                fill=(22, 72, 200, 255),
+                stroke_fill=(255, 255, 255, 255),
+                stroke_width=10,
+            )
+            hy += 86
 
-        hy = 400
-        for hl in _wrap_text(beat.headline or post.title, f_bold, 864, max_lines=3):
-            d.text((108, hy), hl, font=f_bold, fill=(248, 250, 252, 255))
-            hy += 70
+        # Supporting bullet pill below headline
+        if beat.bullet:
+            by = max(hy + 16, 460)
+            for bl in _wrap_text(beat.bullet, f_sub, 880, max_lines=2):
+                bw = f_sub.getlength(bl)
+                _draw_outlined_text(
+                    d,
+                    ((w - bw) / 2, by),
+                    bl,
+                    f_sub,
+                    fill=(30, 41, 59, 255),
+                    stroke_fill=(255, 255, 255, 255),
+                    stroke_width=6,
+                )
+                by += 46
 
-        d.line([(108, max(hy + 20, 640)), (968, max(hy + 20, 640))], fill=(255, 99, 36, 80), width=2)
-        sy = max(hy + 50, 680)
-        for sl in _wrap_text(beat.bullet or beat.spoken_script, f_sub, 864, max_lines=4):
-            d.text((108, sy), sl, font=f_sub, fill=(226, 232, 240, 255))
-            sy += 50
-
+        # Product large on the tabletop (left-center) + Koom cat mascot (right)
         if prod_img is not None:
-            _paste_contain(canvas, prod_img, (108, 960, 560, 1315))
+            _paste_contain(canvas, prod_img, (48, 760, 670, 1440))
         mascot_img = _load_mascot_pose(idx)
         if mascot_img is not None:
-            _paste_contain(canvas, mascot_img, (570 if prod_img is not None else 310, 940, 980 if prod_img is not None else 770, 1325))
+            _paste_contain(canvas, mascot_img, (540 if prod_img is not None else 240, 810, 1040 if prod_img is not None else 840, 1460))
 
-        d.rounded_rectangle([68, 1384, 1012, 1554], radius=22, fill=(30, 41, 59, 240), outline=(255, 99, 36, 180), width=2)
-        cy = 1412
+        # Clean subtitle bar at bottom
+        d.rounded_rectangle([68, 1500, 1012, 1690], radius=24, fill=(15, 23, 42, 225), outline=(255, 255, 255, 160), width=2)
+        cy = 1528
         for sline in _wrap_text(beat.spoken_script, f_cap, 876, max_lines=3):
             d.text(((w - f_cap.getlength(sline)) / 2, cy), sline, font=f_cap, fill=(255, 255, 255, 255))
-            cy += 42
+            cy += 44
         beat_arrays.append(np.asarray(canvas.convert("RGB"), dtype=np.uint8))
 
     concat_txt = work_dir / "concat.txt"
