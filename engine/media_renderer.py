@@ -1,0 +1,250 @@
+"""ShopKoom Photo Card (1080x1350) and Shake-Free 30fps Reel (1080x1920) renderer."""
+from __future__ import annotations
+
+import asyncio
+import math
+import subprocess
+import wave
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import edge_tts
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from engine.content_writer import ShopKoomPost
+
+VOICE_NAME = "th-TH-NiwatNeural"
+
+
+def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
+    raw = " ".join((text or "").split())
+    if not raw:
+        return []
+    lines: list[str] = []
+    cur = ""
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if font.getlength(cur + ch) <= max_w:
+            cur += ch
+            i += 1
+            continue
+        sp = cur.rfind(" ")
+        if sp > len(cur) // 2:
+            lines.append(cur[:sp].strip())
+            cur = cur[sp + 1 :] + ch
+        else:
+            lines.append(cur.strip())
+            cur = ch
+        i += 1
+        if len(lines) >= max_lines - 1:
+            rem = (cur + raw[i:]).strip()
+            while rem and font.getlength(rem + "…") > max_w and len(rem) > 6:
+                rem = rem[:-1]
+            lines.append((rem + "…") if font.getlength(cur + raw[i:]) > max_w else rem)
+            return lines[:max_lines]
+    if cur.strip():
+        lines.append(cur.strip())
+    return lines[:max_lines]
+
+
+def _draw_bg(w: int, h: int) -> Image.Image:
+    bg = Image.new("RGBA", (w, h), (15, 23, 38, 255))
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([w - 580, -140, w + 220, 660], fill=(255, 99, 36, 52))
+    gd.ellipse([-240, int(h * 0.42), 500, int(h * 0.42) + 760], fill=(255, 99, 36, 30))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+    return Image.alpha_composite(bg, glow)
+
+
+def render_shopkoom_photo_card(*, post: ShopKoomPost, fonts_dir: Path, output_path: Path) -> Path:
+    w, h = 1080, 1350
+    canvas = _draw_bg(w, h)
+    d = ImageDraw.Draw(canvas)
+    f_bold = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 48)
+    f_tag = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 26)
+    f_sum = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 29)
+    f_bul = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 27)
+    f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 23)
+
+    pw = int(f_tag.getlength(post.category)) + 44
+    d.rounded_rectangle([56, 52, 56 + pw, 106], radius=14, fill=(255, 99, 36, 255))
+    d.text((78, 61), post.category, font=f_tag, fill=(255, 255, 255, 255))
+
+    today = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
+    top_r = f"ShopKoom • {today}"
+    d.text((w - 56 - f_meta.getlength(top_r), 65), top_r, font=f_meta, fill=(253, 186, 116, 255))
+
+    y = 156
+    for line in _wrap_text(post.title, f_bold, w - 112, max_lines=3):
+        d.text((56, y), line, font=f_bold, fill=(248, 250, 252, 255))
+        y += 64
+
+    y += 18
+    for line in _wrap_text(post.summary, f_sum, w - 112, max_lines=3):
+        d.text((56, y), line, font=f_sum, fill=(203, 213, 225, 255))
+        y += 40
+
+    ctop = max(y + 32, 540)
+    cbot = h - 110
+    d.rounded_rectangle([56, ctop, w - 56, cbot], radius=24, fill=(24, 34, 48, 245), outline=(255, 99, 36, 160), width=2)
+    d.rectangle([56, ctop + 22, 66, cbot - 22], fill=(255, 99, 36, 255))
+    by = ctop + 42
+    for b in post.bullets[:3]:
+        for bl in _wrap_text(f"• {b}", f_bul, w - 160, max_lines=3):
+            if by + 38 < cbot - 20:
+                d.text((92, by), bl, font=f_bul, fill=(241, 245, 249, 255))
+                by += 42
+        by += 22
+
+    d.line([(56, h - 78), (w - 56, h - 78)], fill=(255, 99, 36, 100), width=2)
+    d.text((56, h - 56), "ShopKoom • เลือกให้ดี ช้อปให้คุ้ม", font=f_meta, fill=(255, 99, 36, 255))
+    r_txt = "เช็กสเปก & ราคาในคอมเมนต์แรก"
+    d.text((w - 56 - f_meta.getlength(r_txt), h - 56), r_txt, font=f_meta, fill=(148, 163, 184, 255))
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.convert("RGB").save(output_path, "PNG", optimize=True)
+    return output_path
+
+
+def synthesize_thai_voice(text: str, out_wav: Path) -> float:
+    mp3_path = out_wav.with_suffix(".mp3")
+
+    async def _run() -> None:
+        await edge_tts.Communicate(text, VOICE_NAME, rate="+5%").save(str(mp3_path))
+
+    asyncio.run(_run())
+    subprocess.run(["ffmpeg", "-y", "-i", str(mp3_path), "-ar", "44100", "-ac", "2", str(out_wav)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mp3_path.unlink(missing_ok=True)
+    dur = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(out_wav)], text=True).strip()
+    return float(dur)
+
+
+def _extract_env(wav_path: Path, n_frames: int, fps: int) -> np.ndarray:
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr, ch = wf.getframerate(), wf.getnchannels()
+            samples = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+            if ch > 1:
+                samples = samples.reshape(-1, ch).mean(axis=1)
+    except Exception:
+        return np.full(n_frames, 0.35, dtype=np.float32)
+    spf = max(1, int(sr / fps))
+    env = np.array([float(np.sqrt(np.mean(samples[i * spf : min(len(samples), (i + 1) * spf)] ** 2))) if i * spf < len(samples) else 0.1 for i in range(n_frames)], dtype=np.float32)
+    peak = float(np.max(env)) if env.size else 1.0
+    env = np.clip(env / (peak * 0.72), 0.1, 1.0) if peak > 1e-4 else np.full(n_frames, 0.15, dtype=np.float32)
+    for i in range(1, n_frames):
+        env[i] = 0.55 * env[i - 1] + 0.45 * env[i]
+    return env
+
+
+def _waveform_strip(level: float, frame_idx: int, width: int = 280, height: int = 44) -> np.ndarray:
+    im = Image.new("RGB", (width, height), (15, 23, 38))
+    d = ImageDraw.Draw(im)
+    n_bars, gap = 16, 6
+    bw = (width - (n_bars - 1) * gap) // n_bars
+    cy = height // 2
+    for b in range(n_bars):
+        hf = min(1.0, max(0.18, level * (0.55 + 0.45 * math.sin(frame_idx * 0.24 + b * 0.65)) * 1.15))
+        bh = max(6, int(hf * (height - 8)))
+        x0 = b * (bw + gap)
+        col = (255, 99, 36) if level > 0.2 else (140, 62, 30)
+        d.rounded_rectangle([x0, cy - bh // 2, x0 + bw, cy + bh // 2], radius=bw // 2, fill=col)
+    return np.asarray(im, dtype=np.uint8)
+
+
+def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path, output_path: Path) -> tuple[Path, float]:
+    w, h, fps, fade_frames = 1080, 1920, 30, 9
+    f_brand = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 32)
+    f_step = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 24)
+    f_bold = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 52)
+    f_sub = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 34)
+    f_cap = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
+
+    beat_arrays, beat_envs, aligned_wavs = [], [], []
+    for idx, beat in enumerate(post.beats):
+        wav = work_dir / f"beat_{idx:02d}.wav"
+        dur = synthesize_thai_voice(beat.spoken_script, wav)
+        n_f = max(fps, int(round((dur + (0.12 if idx < len(post.beats) - 1 else 0.35)) * fps)))
+        beat_envs.append(_extract_env(wav, n_f, fps))
+        pad_wav = work_dir / f"beat_aligned_{idx:02d}.wav"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
+        aligned_wavs.append(pad_wav)
+
+        canvas = _draw_bg(w, h)
+        d = ImageDraw.Draw(canvas)
+        d.rounded_rectangle([68, 72, 124, 128], radius=14, fill=(255, 99, 36, 255))
+        d.text((80, 80), "SK", font=f_brand, fill=(255, 255, 255, 255))
+        d.text((140, 82), "SHOPKOOM", font=f_brand, fill=(248, 250, 252, 255))
+
+        px = 68
+        for i in range(len(post.beats)):
+            active = i == idx
+            d.rounded_rectangle([px, 168, px + 72, 214], radius=12, fill=(255, 99, 36, 255) if active else (24, 34, 48, 230), outline=(255, 99, 36, 200), width=2)
+            lbl = f"0{i + 1}"
+            d.text((px + (72 - f_step.getlength(lbl)) / 2, 175), lbl, font=f_step, fill=(255, 255, 255, 255) if active else (148, 163, 184, 255))
+            px += 86
+
+        d.rounded_rectangle([68, 260, 1012, 1340], radius=28, fill=(24, 34, 48, 245), outline=(255, 99, 36, 175), width=3)
+        d.rounded_rectangle([68, 300, 78, 1300], radius=5, fill=(255, 99, 36, 255))
+        tw = int(f_step.getlength(beat.tag)) + 36
+        d.rounded_rectangle([108, 306, 108 + tw, 356], radius=12, fill=(255, 99, 36, 40), outline=(255, 99, 36, 210), width=2)
+        d.text((126, 314), beat.tag, font=f_step, fill=(255, 145, 77, 255))
+
+        hy = 400
+        for hl in _wrap_text(beat.headline or post.title, f_bold, 864, max_lines=3):
+            d.text((108, hy), hl, font=f_bold, fill=(248, 250, 252, 255))
+            hy += 70
+
+        d.line([(108, max(hy + 20, 640)), (968, max(hy + 20, 640))], fill=(255, 99, 36, 80), width=2)
+        sy = max(hy + 50, 680)
+        for sl in _wrap_text(beat.bullet or beat.spoken_script, f_sub, 864, max_lines=5):
+            d.text((108, sy), sl, font=f_sub, fill=(226, 232, 240, 255))
+            sy += 50
+
+        d.rounded_rectangle([68, 1384, 1012, 1554], radius=22, fill=(30, 41, 59, 240), outline=(255, 99, 36, 180), width=2)
+        cy = 1412
+        for sline in _wrap_text(beat.spoken_script, f_cap, 876, max_lines=3):
+            d.text(((w - f_cap.getlength(sline)) / 2, cy), sline, font=f_cap, fill=(255, 255, 255, 255))
+            cy += 42
+        beat_arrays.append(np.asarray(canvas.convert("RGB"), dtype=np.uint8))
+
+    concat_txt = work_dir / "concat.txt"
+    concat_txt.write_text("".join(f"file '{p.resolve()}'\n" for p in aligned_wavs), encoding="utf-8")
+    voice_wav = work_dir / "voice_full.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c:a", "pcm_s16le", str(voice_wav)], check=True)
+
+    total_frames = sum(len(e) for e in beat_envs)
+    total_dur = total_frames / fps
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}", "-framerate", str(fps), "-i", "-",
+            "-i", str(voice_wav),
+            "-c:v", "libx264", "-profile:v", "high", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", "-movflags", "+faststart", str(output_path),
+        ],
+        stdin=subprocess.PIPE,
+    )
+    assert proc.stdin is not None
+    wx0, wy0, ww, wh = w - 68 - 280, 78, 280, 44
+    gf = 0
+    for b_idx, (arr, env) in enumerate(zip(beat_arrays, beat_envs)):
+        prev = beat_arrays[b_idx - 1] if b_idx > 0 else None
+        for fi in range(len(env)):
+            frame = ((1.0 - (fi + 1) / (fade_frames + 1)) * prev + ((fi + 1) / (fade_frames + 1)) * arr).astype(np.uint8) if (prev is not None and fi < fade_frames) else arr.copy()
+            frame[wy0 : wy0 + wh, wx0 : wx0 + ww] = _waveform_strip(float(env[fi]), gf, ww, wh)
+            frame[1600:1608, 68 : w - 68] = (30, 41, 59)
+            fx = 68 + int((w - 136) * min(1.0, (gf + 1) / max(1, total_frames)))
+            if fx > 68:
+                frame[1600:1608, 68:fx] = (255, 99, 36)
+            proc.stdin.write(frame.tobytes())
+            gf += 1
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise RuntimeError("ffmpeg pipe failed")
+    return output_path, round(total_dur, 1)

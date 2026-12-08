@@ -1,0 +1,1 @@
+"""ShopKoom Automation Engine."""
