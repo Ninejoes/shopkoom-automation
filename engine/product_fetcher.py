@@ -53,6 +53,20 @@ def fetch_shopkoom_products(timeout: int = 20) -> list[ShopKoomProduct]:
     return products
 
 
+def _fetch_real_product_image(product_url: str, fallback_img: str, timeout: int = 15) -> str:
+    """Fetch the real product photo (e.g. SP-xxx.webp or -g1.webp) from the product detail page."""
+    try:
+        r = requests.get(product_url, timeout=timeout, headers={"User-Agent": "ShopKoomBot/1.0"})
+        r.raise_for_status()
+        imgs = re.findall(r"(?:https://shopkoom\.online)?(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", r.text)
+        for path in imgs:
+            if "-koom-" not in path:
+                return f"{BASE_URL}{path}"
+    except Exception as exc:
+        logger.warning("Failed to fetch detail image for %s: %s", product_url, exc)
+    return fallback_img
+
+
 def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None:
     """Pick a product from shopkoom.online, preferring items with real /media/products/ images."""
     products = fetch_shopkoom_products()
@@ -60,4 +74,6 @@ def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None
         return None
     recent = set(recent_urls or [])
     ordered = sorted(products, key=lambda p: ("/media/products/" not in p.image_url, p.url in recent))
-    return ordered[0]
+    chosen = ordered[0]
+    chosen.image_url = _fetch_real_product_image(chosen.url, chosen.image_url)
+    return chosen
