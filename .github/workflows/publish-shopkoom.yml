@@ -2,10 +2,12 @@ name: ShopKoom Facebook Publisher
 
 on:
   schedule:
-    - cron: '30 2 * * *'
-    - cron: '30 5 * * *'
-    - cron: '30 9 * * *'
-    - cron: '0 13 * * *'
+    - cron: '0 2 * * *'   # 09:00 TH (Reel)
+    - cron: '0 5 * * *'   # 12:00 TH (Photo Deal)
+    - cron: '30 8 * * *'  # 15:30 TH (Reel)
+    - cron: '30 11 * * *' # 18:30 TH (Photo Deal)
+    - cron: '0 13 * * *'  # 20:00 TH (Reel)
+    - cron: '30 14 * * *' # 21:30 TH (Reel)
   workflow_dispatch:
     inputs:
       mode:
@@ -73,10 +75,11 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             SHOULD_PUBLISH="true"
             case "${{ github.event.schedule }}" in
-              "30 2 * * *"|"30 9 * * *") EFF_MODE="photo-post" ;;
-              "30 5 * * *"|"0 13 * * *") EFF_MODE="reel" ;;
+              "0 5 * * *"|"30 11 * * *") EFF_MODE="photo" ;;
+              "0 2 * * *"|"30 8 * * *"|"0 13 * * *"|"30 14 * * *") EFF_MODE="reel" ;;
             esac
           fi
+          export SHOPKOOM_MODE="$EFF_MODE"
           TOPIC_ARG=()
           if [ -n "${{ inputs.topic }}" ]; then
             TOPIC_ARG=(--topic "${{ inputs.topic }}")
