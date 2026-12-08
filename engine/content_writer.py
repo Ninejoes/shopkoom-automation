@@ -210,7 +210,7 @@ def select_next_shopkoom_post(
     if not (topic_prompt and topic_prompt.strip()):
         from engine.product_fetcher import pick_product
 
-        prod = pick_product()
+        prod = pick_product(recent_titles=posted_titles)
         if prod is not None:
             if key:
                 sys_p = (

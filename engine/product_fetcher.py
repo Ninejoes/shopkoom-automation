@@ -74,13 +74,16 @@ def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 1
     return img_url, price_text
 
 
-def pick_product(recent_urls: list[str] | None = None) -> ShopKoomProduct | None:
-    """Pick a product from shopkoom.online, preferring items with real /media/products/ images."""
+def pick_product(recent_urls: list[str] | None = None, recent_titles: list[str] | None = None) -> ShopKoomProduct | None:
+    """Pick a product from shopkoom.online, skipping any posted in the last 30 days."""
     products = fetch_shopkoom_products()
     if not products:
         return None
-    recent = set(recent_urls or [])
-    ordered = sorted(products, key=lambda p: ("/media/products/" not in p.image_url, p.url in recent))
+    recent_u = set(recent_urls or [])
+    recent_t = {re.sub(r"\s+", "", t.lower())[:28] for t in (recent_titles or []) if t}
+    fresh = [p for p in products if p.url not in recent_u and re.sub(r"\s+", "", p.title.lower())[:28] not in recent_t]
+    pool = fresh or products
+    ordered = sorted(pool, key=lambda p: "/media/products/" not in p.image_url)
     chosen = ordered[0]
     chosen.image_url, chosen.price_text = _fetch_product_details(chosen.url, chosen.image_url)
     return chosen
