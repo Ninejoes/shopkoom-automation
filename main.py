@@ -27,7 +27,7 @@ def main() -> None:
         return
 
     res = run_publish_pipeline(mode=args.mode, topic_prompt=args.topic, output_path=args.output, publish=args.publish)
-    print(f"[SHOPKOOM COMPLETE: {res['mode']}] {res['title']} | {res['facebook']}")
+    print(f"[SHOPKOOM COMPLETE: {res['mode']}] {res['title']} | FB: {res['facebook']} | YT: {res['youtube']}")
 
 
 if __name__ == "__main__":

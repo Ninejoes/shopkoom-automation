@@ -31,7 +31,7 @@ def publish_youtube_short(video_path: Path, post: ShopKoomPost) -> str:
         raise RuntimeError("YT token missing access_token")
 
     title = clean_cut(post.title.replace("<", "‹").replace(">", "›"), 95)
-    shop_url = os.environ.get("SHOPKOOM_URL", "https://shopkoom.online").strip()
+    shop_url = (post.source_url if str(post.source_url).startswith("http") else "") or os.environ.get("SHOPKOOM_URL", "https://shopkoom.online").strip()
     desc = f"{post.summary}\n\n🔗 เช็กสเปกและเทียบราคา: {shop_url}\n\n{' '.join(post.hashtags[:5])} #Shorts".strip()
     meta: dict[str, Any] = {
         "snippet": {
