@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 
 import requests
@@ -83,11 +84,19 @@ def publish_fb_reel(video_path: Path, post: ShopKoomPost) -> str:
         fr = requests.post(start_url, data=fin, timeout=30)
     if not fr.ok:
         raise RuntimeError(f"FB Reel FINISH failed ({fr.status_code}): {fr.text[:300]}")
-    pid = fr.json().get("post_id") or fr.json().get("video_id") or vid
-    if pid and "_" not in str(pid):
-        pid = f"{page_id}_{pid}"
-    fb_url = f"https://www.facebook.com/{pid}"
+    raw_pid = fr.json().get("post_id")
+    pid = f"{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else (raw_pid or vid)
+    fb_url = f"https://www.facebook.com/{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else f"https://www.facebook.com/{pid}"
+    time.sleep(5)
     res = post_first_comment(fb_url, token, post.source_url, page_id=page_id)
+    if res == "error":
+        try:
+            pr = requests.get(f"https://graph.facebook.com/{GRAPH_VERSION}/{page_id}/posts", params={"fields": "id", "limit": 1, "access_token": token}, timeout=15)
+            latest_id = (pr.json().get("data") or [{}])[0].get("id")
+            if latest_id:
+                res = post_first_comment(str(latest_id), token, post.source_url, page_id=page_id)
+        except Exception:
+            pass
     if res == "error" and vid:
         post_first_comment(str(vid), token, post.source_url)
     return fb_url
