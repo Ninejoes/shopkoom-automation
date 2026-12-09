@@ -55,20 +55,27 @@ def fetch_shopkoom_products(timeout: int = 20) -> list[ShopKoomProduct]:
 
 
 def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 15) -> tuple[str, str]:
-    """Fetch the real product photo and lowest price (e.g. ฿589) from the product detail page."""
+    """Fetch the real main product photo and lowest offer price from this product's own JSON."""
     img_url = fallback_img
     price_text = ""
     try:
         r = requests.get(product_url, timeout=timeout, headers={"User-Agent": "ShopKoomBot/1.0"})
         r.raise_for_status()
-        imgs = re.findall(r"(?:https://shopkoom\.online)?(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", r.text)
-        for path in imgs:
-            if "-koom-" not in path:
-                img_url = f"{BASE_URL}{path}"
-                break
-        prices = [int(p.replace(",", "")) for p in re.findall(r"฿([0-9,]+)", r.text) if int(p.replace(",", "")) >= 20]
-        if prices:
-            price_text = f"฿{min(prices):,}"
+        raw = r.text.replace('\\"', '"')
+        # Match this product's own local_image & offers block (before any related-products list)
+        m = re.search(r'"local_image":"(/media/products/[^"]+)".*?"offers":\[(.*?)\]', raw, flags=re.DOTALL)
+        if m:
+            if "-koom-" not in m.group(1):
+                img_url = f"{BASE_URL}{m.group(1)}"
+            prices = [int(float(x)) for x in re.findall(r'"price_thb":\s*([0-9]+(?:\.[0-9]+)?)', m.group(2)) if float(x) >= 20]
+            if prices:
+                price_text = f"฿{min(prices):,}"
+        if img_url == fallback_img:
+            imgs = re.findall(r"(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", raw)
+            for path in imgs:
+                if "-koom-" not in path and "-g" not in path:
+                    img_url = f"{BASE_URL}{path}"
+                    break
     except Exception as exc:
         logger.warning("Failed to fetch detail for %s: %s", product_url, exc)
     return img_url, price_text

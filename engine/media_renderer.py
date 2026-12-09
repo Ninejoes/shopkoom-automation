@@ -132,7 +132,7 @@ def _draw_bg(w: int, h: int) -> Image.Image:
 
 def render_shopkoom_photo_card(*, post: ShopKoomPost, fonts_dir: Path, output_path: Path) -> Path:
     w, h = 1080, 1350
-    canvas = _draw_bg(w, h)
+    canvas = _draw_studio_bg(w, h)
     d = ImageDraw.Draw(canvas)
     f_bold = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 48)
     f_tag = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 26)
@@ -141,53 +141,49 @@ def render_shopkoom_photo_card(*, post: ShopKoomPost, fonts_dir: Path, output_pa
     f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 23)
 
     pw = int(f_tag.getlength(post.category)) + 44
-    d.rounded_rectangle([56, 52, 56 + pw, 106], radius=14, fill=(255, 99, 36, 255))
+    d.rounded_rectangle([56, 52, 56 + pw, 106], radius=24, fill=(22, 72, 200, 235))
     d.text((78, 61), post.category, font=f_tag, fill=(255, 255, 255, 255))
-
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
-    top_r = f"ShopKoom • {today}"
-    d.text((w - 56 - f_meta.getlength(top_r), 65), top_r, font=f_meta, fill=(253, 186, 116, 255))
 
     price_text = getattr(post, "price_text", "")
     if price_text:
         ptxt = f"ราคาวันนี้ {price_text}"
         p_w = int(f_tag.getlength(ptxt)) + 44
-        d.rounded_rectangle([w - 56 - p_w, 106, w - 56, 154], radius=16, fill=(239, 68, 68, 245), outline=(255, 255, 255, 220), width=2)
-        d.text((w - 56 - p_w + 22, 113), ptxt, font=f_tag, fill=(255, 255, 255, 255))
+        d.rounded_rectangle([w - 56 - p_w, 52, w - 56, 106], radius=24, fill=(239, 68, 68, 245), outline=(255, 255, 255, 220), width=3)
+        d.text((w - 56 - p_w + 22, 61), ptxt, font=f_tag, fill=(255, 255, 255, 255))
+
+    y = 136
+    for line in _wrap_text(post.title, f_bold, w - 112, max_lines=2):
+        _draw_outlined_text(d, (56, y), line, f_bold, fill=(22, 72, 200, 255), stroke_fill=(255, 255, 255, 255), stroke_width=8)
+        y += 64
+
+    y += 14
+    for line in _wrap_text(post.summary, f_sum, w - 112, max_lines=2):
+        d.text((56, y), line, font=f_sum, fill=(30, 41, 59, 255))
+        y += 40
+
+    ctop = max(y + 20, 380)
+    cbot = 660
+    d.rounded_rectangle([56, ctop, w - 56, cbot], radius=22, fill=(255, 255, 255, 225), outline=(22, 72, 200, 110), width=2)
+    by = ctop + 24
+    for b in post.bullets[:3]:
+        for bl in _wrap_text(f"• {b}", f_bul, w - 150, max_lines=2):
+            if by + 36 < cbot - 14:
+                d.text((84, by), bl, font=f_bul, fill=(15, 23, 42, 255))
+                by += 38
+        by += 10
 
     prod_img = _fetch_product_image(getattr(post, "product_image_url", ""), output_path.parent)
     if prod_img is not None:
-        _paste_contain(canvas, prod_img, (56, 760, 620, 1220))
+        _paste_contain(canvas, prod_img, (56, 690, 630, 1230))
     mascot_img = _load_mascot_pose(3)
     if mascot_img is not None:
-        _paste_contain(canvas, mascot_img, (630 if prod_img is not None else 340, 790, 1024 if prod_img is not None else 740, 1230))
+        _paste_contain(canvas, mascot_img, (610 if prod_img is not None else 310, 710, 1024 if prod_img is not None else 770, 1240))
 
-    y = 156
-    for line in _wrap_text(post.title, f_bold, w - 112, max_lines=3):
-        d.text((56, y), line, font=f_bold, fill=(248, 250, 252, 255))
-        y += 64
-
-    y += 18
-    for line in _wrap_text(post.summary, f_sum, w - 112, max_lines=3):
-        d.text((56, y), line, font=f_sum, fill=(203, 213, 225, 255))
-        y += 40
-
-    ctop = max(y + 32, 540)
-    cbot = h - 110
-    d.rounded_rectangle([56, ctop, w - 56, cbot], radius=24, fill=(24, 34, 48, 245), outline=(255, 99, 36, 160), width=2)
-    d.rectangle([56, ctop + 22, 66, cbot - 22], fill=(255, 99, 36, 255))
-    by = ctop + 42
-    for b in post.bullets[:3]:
-        for bl in _wrap_text(f"• {b}", f_bul, w - 160, max_lines=3):
-            if by + 38 < cbot - 20:
-                d.text((92, by), bl, font=f_bul, fill=(241, 245, 249, 255))
-                by += 42
-        by += 22
-
-    d.line([(56, h - 78), (w - 56, h - 78)], fill=(255, 99, 36, 100), width=2)
-    d.text((56, h - 56), "ShopKoom • เลือกให้ดี ช้อปให้คุ้ม", font=f_meta, fill=(255, 99, 36, 255))
+    d = ImageDraw.Draw(canvas)
+    d.line([(56, h - 78), (w - 56, h - 78)], fill=(22, 72, 200, 90), width=2)
+    d.text((56, h - 56), "ShopKoom • เลือกให้ดี ช้อปให้คุ้ม", font=f_meta, fill=(22, 72, 200, 255))
     r_txt = "เช็กสเปก & ราคาในคอมเมนต์แรก"
-    d.text((w - 56 - f_meta.getlength(r_txt), h - 56), r_txt, font=f_meta, fill=(148, 163, 184, 255))
+    d.text((w - 56 - f_meta.getlength(r_txt), h - 56), r_txt, font=f_meta, fill=(71, 85, 105, 255))
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
