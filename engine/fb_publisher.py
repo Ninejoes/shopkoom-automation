@@ -13,10 +13,12 @@ logger = logging.getLogger(__name__)
 GRAPH_VERSION = "v27.0"
 
 
-def post_first_comment(post_url_or_id: str, token: str, shopkoom_url: str = "") -> str:
+def post_first_comment(post_url_or_id: str, token: str, shopkoom_url: str = "", page_id: str = "") -> str:
     url_link = (shopkoom_url or os.environ.get("SHOPKOOM_URL", "https://shopkoom.online")).strip()
     raw = post_url_or_id.strip().rstrip("/")
     pid = raw.split("/")[-1].split("?")[0].strip()
+    if pid and "_" not in pid and page_id:
+        pid = f"{page_id}_{pid}"
     if not (pid and token) or pid in ("published", "render_only", "skipped"):
         return "skipped"
     try:
@@ -27,6 +29,7 @@ def post_first_comment(post_url_or_id: str, token: str, shopkoom_url: str = "") 
         )
         if r.ok:
             return str(r.json().get("id") or "commented")
+        logger.warning("First comment HTTP %s on %s: %s", r.status_code, pid, r.text[:250])
     except Exception as exc:
         logger.warning("First comment failed: %s", exc)
     return "error"
@@ -81,6 +84,10 @@ def publish_fb_reel(video_path: Path, post: ShopKoomPost) -> str:
     if not fr.ok:
         raise RuntimeError(f"FB Reel FINISH failed ({fr.status_code}): {fr.text[:300]}")
     pid = fr.json().get("post_id") or fr.json().get("video_id") or vid
+    if pid and "_" not in str(pid):
+        pid = f"{page_id}_{pid}"
     fb_url = f"https://www.facebook.com/{pid}"
-    post_first_comment(fb_url, token, post.source_url)
+    res = post_first_comment(fb_url, token, post.source_url, page_id=page_id)
+    if res == "error" and vid:
+        post_first_comment(str(vid), token, post.source_url)
     return fb_url
