@@ -169,6 +169,7 @@ def select_next_shopkoom_post(
     *,
     topic_prompt: str | None = None,
     posted_titles: list[str] | set[str] | None = None,
+    posted_urls: list[str] | None = None,
     api_key: str = "",
 ) -> ShopKoomPost:
     key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
@@ -210,7 +211,7 @@ def select_next_shopkoom_post(
     if not (topic_prompt and topic_prompt.strip()):
         from engine.product_fetcher import pick_product
 
-        prod = pick_product(recent_titles=posted_titles)
+        prod = pick_product(recent_urls=posted_urls, recent_titles=posted_titles)
         if prod is not None:
             if key:
                 sys_p = (

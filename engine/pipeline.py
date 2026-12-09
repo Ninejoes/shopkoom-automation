@@ -9,7 +9,7 @@ from pathlib import Path
 from engine.comment_responder import process_pending_comments
 from engine.content_writer import select_next_shopkoom_post
 from engine.fb_publisher import publish_fb_photo_post, publish_fb_reel
-from engine.history_store import load_posted_titles, record_posted_item
+from engine.history_store import load_posted_titles, load_posted_urls, record_posted_item
 from engine.yt_publisher import publish_youtube_short_safe
 
 
@@ -22,7 +22,8 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
     repo_root = Path(__file__).resolve().parent.parent
     fonts_dir = repo_root / "assets" / "fonts"
     posted_titles = load_posted_titles(history_path)
-    post = select_next_shopkoom_post(topic_prompt=topic_prompt, posted_titles=posted_titles, api_key=os.environ.get("GEMINI_API_KEY", "").strip())
+    posted_urls = load_posted_urls(history_path)
+    post = select_next_shopkoom_post(topic_prompt=topic_prompt, posted_titles=posted_titles, posted_urls=posted_urls, api_key=os.environ.get("GEMINI_API_KEY", "").strip())
 
     with tempfile.TemporaryDirectory(prefix="shopkoom-") as tmp_str:
         work_dir = Path(tmp_str)
@@ -43,7 +44,7 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
             yt = "skip_photo_post"
 
         if publish and str(fb).startswith("http"):
-            record_posted_item(post.title, mode, fb, history_path=history_path)
+            record_posted_item(post.title, mode, fb, history_path=history_path, source_url=post.source_url)
 
         return {"title": post.title, "mode": mode, "output_path": str(out), "size": str(out.stat().st_size), "duration": duration, "facebook": fb, "youtube": yt}
 

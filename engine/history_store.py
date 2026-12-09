@@ -43,7 +43,34 @@ def load_posted_titles(history_path: Path | None = None) -> list[str]:
     return titles
 
 
-def record_posted_item(title: str, mode: str, fb_url: str, history_path: Path | None = None) -> None:
+def load_posted_urls(history_path: Path | None = None, days: int = 30) -> list[str]:
+    """Load product source URLs posted within the last N days."""
+    path = history_path or DEFAULT_HISTORY_PATH
+    urls: list[str] = []
+    cutoff = datetime.now(ZoneInfo("Asia/Bangkok")).timestamp() - days * 86400
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for row in data.get("posted", []):
+                if not isinstance(row, dict):
+                    continue
+                su = str(row.get("source_url") or "").strip()
+                if not su:
+                    continue
+                pub = str(row.get("published_at") or "").strip()
+                if pub:
+                    try:
+                        if datetime.fromisoformat(pub).timestamp() < cutoff:
+                            continue
+                    except Exception:
+                        pass
+                urls.append(su)
+        except Exception:
+            pass
+    return urls
+
+
+def record_posted_item(title: str, mode: str, fb_url: str, history_path: Path | None = None, source_url: str = "") -> None:
     path = history_path or DEFAULT_HISTORY_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"posted": []}
@@ -55,6 +82,7 @@ def record_posted_item(title: str, mode: str, fb_url: str, history_path: Path | 
     data.setdefault("posted", []).append(
         {
             "title": title,
+            "source_url": source_url,
             "mode": mode,
             "facebook": fb_url,
             "published_at": datetime.now(ZoneInfo("Asia/Bangkok")).isoformat(),
