@@ -35,8 +35,8 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(tmp_mp4, out)
             duration = f"{dur:.1f}s"
-            fb = publish_fb_reel(out, post) if publish else "render_only"
             yt = publish_youtube_short_safe(out, post) if publish else "render_only"
+            fb = publish_fb_reel(out, post) if publish else "render_only"
         else:
             out = output_path or (repo_root / "outputs" / "shopkoom-photo.png")
             _renderers()[0](post=post, fonts_dir=fonts_dir, output_path=out)
