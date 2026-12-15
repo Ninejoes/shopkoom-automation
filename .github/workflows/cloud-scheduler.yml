@@ -1,0 +1,69 @@
+name: ShopKoom Cloud Auto-Publish Scheduler (24/7 Relay)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '45 23 * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: shopkoom-cloud-scheduler-relay
+  cancel-in-progress: false
+
+jobs:
+  cloud-timer-relay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - name: Calculate next Bangkok publish slot & wait in cloud
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PY'
+          import datetime, json, os, subprocess, sys, time
+          repo = os.environ["REPO"]
+          now = datetime.datetime.now(datetime.timezone.utc)
+          # 09:00, 12:00, 15:30, 18:30, 20:00, 21:30 Bangkok (UTC+7)
+          slots = [
+              (2, 0, "reel"),
+              (5, 0, "photo-post"),
+              (8, 30, "reel"),
+              (11, 30, "photo-post"),
+              (13, 0, "reel"),
+              (14, 30, "reel"),
+          ]
+          cands = []
+          for d in (0, 1):
+              bd = (now + datetime.timedelta(days=d)).date()
+              for h, m, mode in slots:
+                  dt = datetime.datetime(bd.year, bd.month, bd.day, h, m, 0, tzinfo=datetime.timezone.utc)
+                  if (dt - now).total_seconds() > 45:
+                      cands.append((dt, mode))
+          cands.sort(key=lambda x: x[0])
+          nxt, mode = cands[0]
+          wait = int((nxt - now).total_seconds())
+          print(f"[ShopKoom Relay] Next slot {(nxt+datetime.timedelta(hours=7)).strftime('%H:%M')} ICT ({mode}) in {wait}s", flush=True)
+          def sleep_hb(secs):
+              rem = max(0, int(secs))
+              while rem > 0:
+                  step = min(300, rem); time.sleep(step); rem -= step
+                  if rem > 0: print(f"[ShopKoom Relay] {rem}s remaining...", flush=True)
+          if wait > 3600:
+              sleep_hb(3600)
+              subprocess.run(["gh", "workflow", "run", "cloud-scheduler.yml", "--repo", repo], check=True)
+              sys.exit(0)
+          sleep_hb(wait)
+          now_ts = int(time.time())
+          runs = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/workflows/publish-shopkoom.yml/runs?per_page=5"], text=True)).get("workflow_runs", [])
+          recent = any(r.get("created_at") and (now_ts - int(datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")).timestamp())) < 1800 and (r.get("status") in ("in_progress", "queued") or r.get("conclusion") == "success") for r in runs)
+          if not recent:
+              subprocess.run(["gh", "workflow", "run", "publish-shopkoom.yml", "-f", f"mode={mode}", "-f", "publish=true", "--repo", repo], check=True)
+              print(f"[ShopKoom Relay] Fired {mode}!", flush=True)
+          time.sleep(60)
+          subprocess.run(["gh", "workflow", "run", "cloud-scheduler.yml", "--repo", repo], check=True)
+          PY
