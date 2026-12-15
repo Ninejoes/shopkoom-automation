@@ -11,10 +11,38 @@ from PIL import Image
 
 from engine.content_writer import select_next_shopkoom_post
 from engine.fb_publisher import post_first_comment
+from engine.history_store import extract_product_key
 from engine.pipeline import run_publish_pipeline
+from engine.product_fetcher import ShopKoomProduct, _parse_article_cards, pick_product
 
 
 class ShopKoomTests(unittest.TestCase):
+    def test_extract_product_key_handles_slug_renames(self) -> None:
+        a = extract_product_key("https://shopkoom.online/product/shopee-item-sp-9326843")
+        b = extract_product_key("https://shopkoom.online/product/alpine-damping-sheet-ktx-dn1-820-460-sp-9326843")
+        c = extract_product_key("https://shopkoom.online/product/sp-22845018236")
+        self.assertEqual(a, "sp-9326843")
+        self.assertEqual(a, b)
+        self.assertEqual(c, "sp-22845018236")
+
+    def test_parse_article_cards_supports_catalog_and_homepage_markup(self) -> None:
+        html_doc = """
+        <article><a href="/product/foo-sp-111"><img src="/media/products/SP-111.webp"><h3>สินค้า A</h3><p>คำอธิบาย A</p></a></article>
+        <article><a href="/product/bar-sk-222"><img src="/media/products/SK-222.webp"></a><h3><a href="/product/bar-sk-222">สินค้า B</a></h3><p>คำอธิบาย B</p></article>
+        """
+        cards = _parse_article_cards(html_doc)
+        self.assertEqual([c.title for c in cards], ["สินค้า A", "สินค้า B"])
+        self.assertEqual([c.url for c in cards], ["https://shopkoom.online/product/foo-sp-111", "https://shopkoom.online/product/bar-sk-222"])
+
+    def test_pick_product_skips_canonical_id_even_if_slug_changes(self) -> None:
+        fake_list = [
+            ShopKoomProduct("https://shopkoom.online/product/new-slug-sp-9326843", "แผ่นแดมป์ใหม่", "desc", "https://shopkoom.online/media/products/SP-9326843.webp", "฿299"),
+            ShopKoomProduct("https://shopkoom.online/product/fresh-item-sp-555555", "ของดีชิ้นใหม่", "desc", "https://shopkoom.online/media/products/SP-555555.webp", "฿199"),
+        ]
+        with patch("engine.product_fetcher.fetch_shopkoom_products", return_value=fake_list):
+            picked = pick_product(recent_urls=["https://shopkoom.online/product/shopee-item-sp-9326843"])
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked.url, "https://shopkoom.online/product/fresh-item-sp-555555")
     def test_caption_has_no_url_and_max_5_hashtags(self) -> None:
         post = select_next_shopkoom_post()
         self.assertLessEqual(len(post.hashtags), 5)

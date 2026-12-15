@@ -44,7 +44,7 @@ def run_publish_pipeline(*, mode: str = "photo-post", topic_prompt: str | None =
             yt = "skip_photo_post"
 
         if publish and str(fb).startswith("http"):
-            record_posted_item(post.title, mode, fb, history_path=history_path, source_url=post.source_url)
+            record_posted_item(post.title, mode, fb, history_path=history_path, source_url=post.source_url, source_title=post.source_title)
 
         return {"title": post.title, "mode": mode, "output_path": str(out), "size": str(out.stat().st_size), "duration": duration, "facebook": fb, "youtube": yt}
 

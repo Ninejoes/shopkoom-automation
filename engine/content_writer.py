@@ -50,6 +50,7 @@ class ShopKoomPost:
     beats: list[ShopKoomBeat] = field(default_factory=list)
     product_image_url: str = ""
     price_text: str = ""
+    source_title: str = ""
 
 
 SHOPKOOM_EPISODES: list[dict[str, Any]] = [
@@ -246,6 +247,7 @@ def select_next_shopkoom_post(
                             beats=beats,
                             product_image_url=prod.image_url,
                             price_text=prod.price_text,
+                            source_title=prod.title,
                         )
             price_msg = f" ราคาวันนี้เริ่มต้น {prod.price_text}" if prod.price_text else ""
             return ShopKoomPost(
@@ -264,6 +266,7 @@ def select_next_shopkoom_post(
                 ],
                 product_image_url=prod.image_url,
                 price_text=prod.price_text,
+                source_title=prod.title,
             )
 
     for ep in SHOPKOOM_EPISODES:
