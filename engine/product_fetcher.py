@@ -1,19 +1,27 @@
 """Fetch real products and review images from https://shopkoom.online/."""
 from __future__ import annotations
 
+import hashlib
 import html
 import logging
 import random
 import re
 from dataclasses import dataclass
+from io import BytesIO
 
 import requests
+from PIL import Image
 
 from engine.history_store import extract_product_key
 
 logger = logging.getLogger(__name__)
 BASE_URL = "https://shopkoom.online"
 _HEADERS = {"User-Agent": "ShopKoomBot/1.0"}
+_MIN_IMAGE_BYTES = 9000
+_PLACEHOLDER_SHA256S = {
+    # Generic 6,368-byte ShopKoom placeholder icon (peach square + orange border + dark circle dot)
+    "8dd1405b670aad6be8437aa6ecced7bbbc7c98f559cbcb6674618b923b6ba989",
+}
 
 
 @dataclass
@@ -80,6 +88,33 @@ def fetch_shopkoom_products(timeout: int = 20, max_pages: int = 3) -> list[ShopK
     return products
 
 
+def _is_valid_image_bytes(content: bytes) -> bool:
+    """Reject empty, undersized, corrupted, or known placeholder dot graphics."""
+    if not content or len(content) < _MIN_IMAGE_BYTES:
+        return False
+    if hashlib.sha256(content).hexdigest() in _PLACEHOLDER_SHA256S:
+        return False
+    try:
+        with Image.open(BytesIO(content)) as im:
+            w, h = im.size
+            return w >= 200 and h >= 200
+    except Exception:
+        return False
+
+
+def _is_valid_product_image(image_url: str, timeout: int = 10) -> bool:
+    """Download and verify that image_url is a real product photo, not a placeholder dot icon."""
+    if not (image_url and image_url.startswith("http")) or "-koom-" in image_url:
+        return False
+    try:
+        r = requests.get(image_url, timeout=timeout, headers=_HEADERS)
+        r.raise_for_status()
+        return _is_valid_image_bytes(r.content)
+    except Exception as exc:
+        logger.warning("Invalid/unreachable product image %s: %s", image_url, exc)
+        return False
+
+
 def _fetch_product_page(product_url: str, timeout: int = 15) -> ShopKoomProduct | None:
     """Fetch full product metadata (title, summary, real image, lowest THB offer) from a product page."""
     try:
@@ -136,7 +171,7 @@ def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 1
         return fallback_img, ""
 
 
-def _fetch_sitemap_fresh_products(blocked_keys: set[str], blocked_urls: set[str], blocked_titles: set[str], limit: int = 12, timeout: int = 20) -> list[ShopKoomProduct]:
+def _fetch_sitemap_fresh_products(blocked_keys: set[str], blocked_urls: set[str], blocked_titles: set[str], limit: int = 16, timeout: int = 20) -> list[ShopKoomProduct]:
     """Fallback to /sitemap.xml (5,000+ catalog URLs) when sampled listing pages are already exhausted."""
     try:
         resp = requests.get(f"{BASE_URL}/sitemap.xml", timeout=timeout, headers=_HEADERS)
@@ -155,7 +190,7 @@ def _fetch_sitemap_fresh_products(blocked_keys: set[str], blocked_urls: set[str]
     out: list[ShopKoomProduct] = []
     for url in sample:
         prod = _fetch_product_page(url, timeout=12)
-        if prod and _norm_title(prod.title) not in blocked_titles and prod.image_url and "-koom-" not in prod.image_url:
+        if prod and _norm_title(prod.title) not in blocked_titles and _is_valid_product_image(prod.image_url):
             out.append(prod)
     return out
 
@@ -165,7 +200,7 @@ def _norm_title(title: str) -> str:
 
 
 def pick_product(recent_urls: list[str] | None = None, recent_titles: list[str] | None = None) -> ShopKoomProduct | None:
-    """Pick a fresh product from shopkoom.online, strictly skipping any posted in the last 30 days."""
+    """Pick a fresh product from shopkoom.online with a verified real product photo, skipping any posted in 30 days."""
     blocked_urls = {u.strip() for u in (recent_urls or []) if u and u.strip()}
     blocked_keys = {k for k in (extract_product_key(u) for u in blocked_urls) if k}
     recent_t = {_norm_title(t) for t in (recent_titles or []) if t}
@@ -178,26 +213,31 @@ def pick_product(recent_urls: list[str] | None = None, recent_titles: list[str] 
             and _norm_title(p.title) not in recent_t
         )
 
+    def _select_verified(pool: list[ShopKoomProduct]) -> ShopKoomProduct | None:
+        with_real_img = [p for p in pool if "/media/products/" in p.image_url and "-koom-" not in p.image_url]
+        candidates = list(with_real_img or pool)
+        random.shuffle(candidates)
+        best_fallback: ShopKoomProduct | None = None
+        for cand in candidates[:24]:
+            if not cand.price_text or not cand.image_url or "-koom-" in cand.image_url:
+                cand.image_url, cand.price_text = _fetch_product_details(cand.url, cand.image_url)
+            if not _is_valid_product_image(cand.image_url):
+                continue
+            if cand.price_text:
+                return cand
+            if best_fallback is None:
+                best_fallback = cand
+        return best_fallback
+
     products = fetch_shopkoom_products()
     fresh = [p for p in products if is_fresh(p)]
-    if not fresh:
-        fresh = _fetch_sitemap_fresh_products(blocked_keys, blocked_urls, recent_t)
+    chosen = _select_verified(fresh) if fresh else None
+    if chosen is not None:
+        return chosen
 
-    pool = fresh or products
-    if not pool:
-        return None
+    sitemap_fresh = _fetch_sitemap_fresh_products(blocked_keys, blocked_urls, recent_t)
+    chosen = _select_verified(sitemap_fresh) if sitemap_fresh else None
+    if chosen is not None:
+        return chosen
 
-    with_real_img = [p for p in pool if "/media/products/" in p.image_url and "-koom-" not in p.image_url]
-    candidates = list(with_real_img or pool)
-    random.shuffle(candidates)
-
-    best_fallback: ShopKoomProduct | None = None
-    for cand in candidates[:8]:
-        if not cand.price_text:
-            cand.image_url, cand.price_text = _fetch_product_details(cand.url, cand.image_url)
-        has_img = bool(cand.image_url and "-koom-" not in cand.image_url)
-        if has_img and cand.price_text:
-            return cand
-        if has_img and best_fallback is None:
-            best_fallback = cand
-    return best_fallback or candidates[0]
+    return _select_verified(products)

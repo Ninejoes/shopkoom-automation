@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,8 +13,9 @@ from PIL import Image
 from engine.content_writer import select_next_shopkoom_post
 from engine.fb_publisher import post_first_comment
 from engine.history_store import extract_product_key
+from engine.media_renderer import _clean_kanit_text, render_shopkoom_photo_card
 from engine.pipeline import run_publish_pipeline
-from engine.product_fetcher import ShopKoomProduct, _parse_article_cards, pick_product
+from engine.product_fetcher import ShopKoomProduct, _is_valid_image_bytes, _parse_article_cards, pick_product
 
 
 class ShopKoomTests(unittest.TestCase):
@@ -39,10 +41,43 @@ class ShopKoomTests(unittest.TestCase):
             ShopKoomProduct("https://shopkoom.online/product/new-slug-sp-9326843", "แผ่นแดมป์ใหม่", "desc", "https://shopkoom.online/media/products/SP-9326843.webp", "฿299"),
             ShopKoomProduct("https://shopkoom.online/product/fresh-item-sp-555555", "ของดีชิ้นใหม่", "desc", "https://shopkoom.online/media/products/SP-555555.webp", "฿199"),
         ]
-        with patch("engine.product_fetcher.fetch_shopkoom_products", return_value=fake_list):
+        with patch("engine.product_fetcher.fetch_shopkoom_products", return_value=fake_list), patch("engine.product_fetcher._is_valid_product_image", return_value=True):
             picked = pick_product(recent_urls=["https://shopkoom.online/product/shopee-item-sp-9326843"])
         self.assertIsNotNone(picked)
         self.assertEqual(picked.url, "https://shopkoom.online/product/fresh-item-sp-555555")
+
+    def test_pick_product_rejects_placeholder_dot_images(self) -> None:
+        fake_list = [
+            ShopKoomProduct("https://shopkoom.online/product/dot-item-sp-111", "สินค้ารูปจุด", "desc", "https://shopkoom.online/media/products/DOT.webp", "฿95"),
+            ShopKoomProduct("https://shopkoom.online/product/real-item-sp-222", "สินค้าจริง", "desc", "https://shopkoom.online/media/products/REAL.webp", "฿199"),
+        ]
+        with (
+            patch("engine.product_fetcher.fetch_shopkoom_products", return_value=fake_list),
+            patch("engine.product_fetcher._is_valid_product_image", side_effect=lambda u: "REAL" in u),
+        ):
+            picked = pick_product()
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked.url, "https://shopkoom.online/product/real-item-sp-222")
+
+    def test_is_valid_image_bytes_rejects_tiny_and_corrupt(self) -> None:
+        self.assertFalse(_is_valid_image_bytes(b"tiny"))
+        buf = BytesIO()
+        Image.effect_noise((600, 600), 50).convert("RGB").save(buf, format="PNG")
+        self.assertTrue(_is_valid_image_bytes(buf.getvalue()))
+
+    def test_photo_card_creates_missing_output_dir_and_fetches_product_image(self) -> None:
+        buf = BytesIO()
+        Image.new("RGBA", (300, 300), (20, 120, 220, 255)).save(buf, format="PNG")
+        fake_resp = MagicMock(status_code=200, content=buf.getvalue())
+        fake_resp.raise_for_status.return_value = None
+        with tempfile.TemporaryDirectory() as tmp:
+            nested_out = Path(tmp) / "new_outputs_dir" / "card.png"
+            from engine.content_writer import ShopKoomBeat, ShopKoomPost
+            post = ShopKoomPost("【New】หูฟังรุ่นใหม่", "รีวิว", "สรุป", ["ข้อดี"], "แคปชัน", ["#ShopKoom"], "https://shopkoom.online/x", [ShopKoomBeat("hook", "t", "h", "b", "s")], product_image_url="https://shopkoom.online/media/products/X.webp", price_text="฿299")
+            with patch("engine.media_renderer.requests.get", return_value=fake_resp):
+                render_shopkoom_photo_card(post=post, fonts_dir=Path("assets/fonts"), output_path=nested_out)
+            self.assertTrue(nested_out.is_file())
+            self.assertEqual(_clean_kanit_text("【New】ทดสอบ"), "[New]ทดสอบ")
     def test_caption_has_no_url_and_max_5_hashtags(self) -> None:
         post = select_next_shopkoom_post()
         self.assertLessEqual(len(post.hashtags), 5)

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
 import math
+import re
 import subprocess
 import wave
 from datetime import datetime
@@ -44,21 +46,28 @@ def _load_mascot_pose(idx: int) -> Image.Image | None:
     return None
 
 
-def _fetch_product_image(url: str, work_dir: Path) -> Image.Image | None:
+def _fetch_product_image(url: str, work_dir: Path | None = None) -> Image.Image | None:
     if not (url and url.startswith("http")):
         return None
     try:
         r = requests.get(url, timeout=15, headers={"User-Agent": "ShopKoomBot/1.0"})
         r.raise_for_status()
-        out = work_dir / "product_img"
-        out.write_bytes(r.content)
-        return Image.open(out).convert("RGBA")
+        if work_dir is not None:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            (work_dir / "product_img").write_bytes(r.content)
+        return Image.open(BytesIO(r.content)).convert("RGBA")
     except Exception:
         return None
 
 
+def _clean_kanit_text(text: str) -> str:
+    """Replace CJK/tofu brackets so Kanit font renders without □ boxes."""
+    t = (text or "").replace("【", "[").replace("】", "]").replace("「", '"').replace("」", '"')
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
-    raw = " ".join((text or "").split())
+    raw = _clean_kanit_text(text)
     if not raw:
         return []
     lines: list[str] = []
@@ -334,7 +343,7 @@ def render_shopkoom_reel(*, post: ShopKoomPost, fonts_dir: Path, work_dir: Path,
         stdin=subprocess.PIPE,
     )
     assert proc.stdin is not None
-    wx0, wy0, ww, wh = w - 68 - 280, 78, 280, 44
+    wx0, wy0, ww, wh = 336, 79, 280, 44
     gf = 0
     for b_idx, (arr, env) in enumerate(zip(beat_arrays, beat_envs)):
         prev = beat_arrays[b_idx - 1] if b_idx > 0 else None
