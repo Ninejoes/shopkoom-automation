@@ -1,13 +1,6 @@
 name: ShopKoom Facebook Publisher
 
 on:
-  schedule:
-    - cron: '0 2 * * *'   # 09:00 TH (Reel)
-    - cron: '0 5 * * *'   # 12:00 TH (Photo Deal)
-    - cron: '30 8 * * *'  # 15:30 TH (Reel)
-    - cron: '30 11 * * *' # 18:30 TH (Photo Deal)
-    - cron: '0 13 * * *'  # 20:00 TH (Reel)
-    - cron: '30 14 * * *' # 21:30 TH (Reel)
   workflow_dispatch:
     inputs:
       mode:
