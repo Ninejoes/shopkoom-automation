@@ -41,11 +41,16 @@ def generate_reply(post_excerpt: str, comment_text: str, name: str, api_key: str
             try:
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 180}},
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 450}},
                     timeout=20,
                 )
                 if r.ok:
-                    rep = re.sub(r"https?://\S+", "", str(r.json()["candidates"][0]["content"]["parts"][0]["text"])).strip().strip("\"'")
+                    cand = (r.json().get("candidates") or [{}])[0]
+                    if str(cand.get("finishReason") or "") == "MAX_TOKENS":
+                        logger.warning("ShopKoom reply (%s) hit MAX_TOKENS; skipping truncated output.", model)
+                        continue
+                    raw_rep = str(((cand.get("content") or {}).get("parts") or [{}])[0].get("text") or "")
+                    rep = " ".join(re.sub(r"https?://\S+", "", raw_rep).split()).strip().strip("\"'")
                     if 6 <= len(rep) <= 320:
                         return rep
             except Exception:
