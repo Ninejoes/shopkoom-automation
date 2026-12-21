@@ -51,6 +51,7 @@ class ShopKoomPost:
     product_image_url: str = ""
     price_text: str = ""
     source_title: str = ""
+    gallery_image_urls: list[str] = field(default_factory=list)
 
 
 SHOPKOOM_EPISODES: list[dict[str, Any]] = [
@@ -216,9 +217,13 @@ def select_next_shopkoom_post(
         if prod is not None:
             if key:
                 sys_p = (
-                    "คุณคือ 'เจ้าคุ้ม (Koom)' แมวสีฟ้าผู้เชี่ยวชาญรีวิวสินค้าของเว็บ ShopKoom "
-                    "เขียนบทคลิปสั้นรีวิวสินค้า 4 Beats (hook, spec, pros_cons, cta) แบบกระชับ จริงใจ ไม่อวยเวอร์ "
-                    "ห้ามใส่ลิงก์ URL ในแคปชัน (ให้บอกดูลิงก์สินค้าในคอมเมนต์แรก) และใส่ hashtags ไม่เกิน 5 อัน ตอบเป็น JSON เท่านั้น: "
+                    "คุณคือครีเอเตอร์รีวิวสินค้าตัวจริงของเพจ 'ShopKoom - เลือกให้ดี ช้อปให้คุ้ม' "
+                    "เขียนบทวิดีโอรีวิวสินค้า 4 Beats (hook, spec, pros_cons, cta) แบบพูดคุยเป็นธรรมชาติ เหมือนเพื่อนซื้อมาลองใช้จริง ไม่อวยเวอร์ ไม่เป็นโฆษณา "
+                    "Beat 1 (hook): เปิดด้วยปัญหาหรือคำถามชวนหยุดดูทันที (ห้ามทักทายยาว); "
+                    "Beat 2 (spec): เจาะรายละเอียดเด่นที่จับต้องได้จริง 1-2 จุด; "
+                    "Beat 3 (pros_cons): บอกตรงๆ ทั้งจุดที่ชอบ และข้อควรระวังก่อนซื้อ 1 ข้อเพื่อความน่าเชื่อถือ; "
+                    "Beat 4 (cta): สรุปเหมาะกับใคร + ชวนเช็กสเปก/เทียบราคาในคอมเมนต์แรก "
+                    "ห้ามใส่ลิงก์ URL ในแคปชัน และใส่ hashtags ไม่เกิน 5 อัน ตอบเป็น JSON เท่านั้น: "
                     '{"title":"...","category":"รีวิวสินค้า ShopKoom","summary":"...","bullets":["1","2","3"],"hashtags":["#ShopKoom","#รีวิวสินค้า",...],"caption":"...","beats":[{"beat_id":"hook","tag":"...","headline":"...","bullet":"...","spoken_script":"..."}]}'
                 )
                 obj = _call_gemini_json(sys_p, f"สินค้า: {prod.title}\nรายละเอียด: {prod.summary[:600]}", key)
@@ -248,6 +253,7 @@ def select_next_shopkoom_post(
                             product_image_url=prod.image_url,
                             price_text=prod.price_text,
                             source_title=prod.title,
+                            gallery_image_urls=list(prod.gallery_urls or ([prod.image_url] if prod.image_url else [])),
                         )
             price_msg = f" ราคาวันนี้เริ่มต้น {prod.price_text}" if prod.price_text else ""
             return ShopKoomPost(
@@ -267,6 +273,7 @@ def select_next_shopkoom_post(
                 product_image_url=prod.image_url,
                 price_text=prod.price_text,
                 source_title=prod.title,
+                gallery_image_urls=list(prod.gallery_urls or ([prod.image_url] if prod.image_url else [])),
             )
 
     for ep in SHOPKOOM_EPISODES:

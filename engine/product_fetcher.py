@@ -6,7 +6,7 @@ import html
 import logging
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 
 import requests
@@ -31,6 +31,7 @@ class ShopKoomProduct:
     summary: str
     image_url: str
     price_text: str = ""
+    gallery_urls: list[str] = field(default_factory=list)
 
 
 def _parse_article_cards(body: str) -> list[ShopKoomProduct]:
@@ -136,39 +137,66 @@ def _fetch_product_page(product_url: str, timeout: int = 15) -> ShopKoomProduct 
 
     desc_m = re.search(r'<meta[^>]+name="description"[^>]+content="([^"]*)"', raw_html)
     summary = html.unescape(desc_m.group(1)).strip() if desc_m else title
-    img_url, price_text = _extract_image_and_price(raw_html, fallback_img="")
-    return ShopKoomProduct(url=product_url, title=title, summary=summary or title, image_url=img_url, price_text=price_text)
+    img_url, price_text, gallery_urls = _extract_product_media(raw_html, fallback_img="")
+    return ShopKoomProduct(
+        url=product_url,
+        title=title,
+        summary=summary or title,
+        image_url=img_url,
+        price_text=price_text,
+        gallery_urls=gallery_urls,
+    )
 
 
-def _extract_image_and_price(raw_html: str, fallback_img: str) -> tuple[str, str]:
+def _extract_product_media(raw_html: str, fallback_img: str) -> tuple[str, str, list[str]]:
     raw = raw_html.replace('\\"', '"')
     img_url = fallback_img
     price_text = ""
+    gallery: list[str] = []
+
+    def _add_unique(path_or_url: str) -> None:
+        if not path_or_url or "-koom-" in path_or_url:
+            return
+        full = f"{BASE_URL}{path_or_url}" if path_or_url.startswith("/") else path_or_url
+        if full not in gallery:
+            gallery.append(full)
+
     m = re.search(r'"local_image":"(/media/products/[^"]+)".*?"offers":\[(.*?)\]', raw, flags=re.DOTALL)
     if m:
+        _add_unique(m.group(1))
         if "-koom-" not in m.group(1):
             img_url = f"{BASE_URL}{m.group(1)}"
         prices = [int(float(x)) for x in re.findall(r'"price_thb":\s*([0-9]+(?:\.[0-9]+)?)', m.group(2)) if float(x) >= 20]
         if prices:
             price_text = f"฿{min(prices):,}"
-    if not img_url or img_url == fallback_img:
-        imgs = re.findall(r"(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", raw)
-        for path in imgs:
-            if "-koom-" not in path and "-g" not in path:
-                img_url = f"{BASE_URL}{path}"
-                break
+    imgs = re.findall(r"(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", raw)
+    for path in imgs:
+        if "-koom-" in path:
+            continue
+        _add_unique(path)
+        if (not img_url or img_url == fallback_img) and "-g" not in path:
+            img_url = f"{BASE_URL}{path}"
+        if len(gallery) >= 4:
+            break
+    if not img_url and gallery:
+        img_url = gallery[0]
+    return img_url, price_text, gallery[:4]
+
+
+def _extract_image_and_price(raw_html: str, fallback_img: str) -> tuple[str, str]:
+    img_url, price_text, _ = _extract_product_media(raw_html, fallback_img)
     return img_url, price_text
 
 
-def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 15) -> tuple[str, str]:
-    """Fetch the real main product photo and lowest offer price from this product's own JSON."""
+def _fetch_product_details(product_url: str, fallback_img: str, timeout: int = 15) -> tuple[str, str, list[str]]:
+    """Fetch the real main product photo, gallery shots, and lowest offer price from this product's own JSON."""
     try:
         r = requests.get(product_url, timeout=timeout, headers=_HEADERS)
         r.raise_for_status()
-        return _extract_image_and_price(r.text, fallback_img=fallback_img)
+        return _extract_product_media(r.text, fallback_img=fallback_img)
     except Exception as exc:
         logger.warning("Failed to fetch detail for %s: %s", product_url, exc)
-        return fallback_img, ""
+        return fallback_img, "", ([fallback_img] if fallback_img else [])
 
 
 def _fetch_sitemap_fresh_products(blocked_keys: set[str], blocked_urls: set[str], blocked_titles: set[str], limit: int = 16, timeout: int = 20) -> list[ShopKoomProduct]:
@@ -219,8 +247,8 @@ def pick_product(recent_urls: list[str] | None = None, recent_titles: list[str] 
         random.shuffle(candidates)
         best_fallback: ShopKoomProduct | None = None
         for cand in candidates[:24]:
-            if not cand.price_text or not cand.image_url or "-koom-" in cand.image_url:
-                cand.image_url, cand.price_text = _fetch_product_details(cand.url, cand.image_url)
+            if not cand.price_text or not cand.image_url or not cand.gallery_urls or "-koom-" in cand.image_url:
+                cand.image_url, cand.price_text, cand.gallery_urls = _fetch_product_details(cand.url, cand.image_url)
             if not _is_valid_product_image(cand.image_url):
                 continue
             if cand.price_text:
