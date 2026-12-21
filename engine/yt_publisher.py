@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +13,15 @@ import requests
 from engine.content_writer import ShopKoomPost, clean_cut
 
 logger = logging.getLogger(__name__)
+YOUTUBE_PAUSE_UNTIL_UTC = datetime.fromisoformat("2026-12-24T03:08:00+00:00")  # 2026-12-24 10:08 ICT
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 
 
 def publish_youtube_short(video_path: Path, post: ShopKoomPost) -> str:
+    if os.environ.get("YT_DISABLE_PAUSE") != "1" and datetime.now(timezone.utc) < YOUTUBE_PAUSE_UNTIL_UTC:
+        logger.info("YouTube upload paused until %s (72h cooldown; Facebook unaffected)", YOUTUBE_PAUSE_UNTIL_UTC.isoformat())
+        return "paused_72h"
     cid = os.environ.get("YT_CLIENT_ID", "").strip()
     csec = os.environ.get("YT_CLIENT_SECRET", "").strip()
     rt = os.environ.get("YT_REFRESH_TOKEN", "").strip()
