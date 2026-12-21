@@ -19,14 +19,14 @@ YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?upload
 
 
 def publish_youtube_short(video_path: Path, post: ShopKoomPost) -> str:
-    if os.environ.get("YT_DISABLE_PAUSE") != "1" and datetime.now(timezone.utc) < YOUTUBE_PAUSE_UNTIL_UTC:
-        logger.info("YouTube upload paused until %s (72h cooldown; Facebook unaffected)", YOUTUBE_PAUSE_UNTIL_UTC.isoformat())
-        return "paused_72h"
     cid = os.environ.get("YT_CLIENT_ID", "").strip()
     csec = os.environ.get("YT_CLIENT_SECRET", "").strip()
     rt = os.environ.get("YT_REFRESH_TOKEN", "").strip()
     if not (cid and csec and rt):
         return "skipped"
+    if os.environ.get("YT_DISABLE_PAUSE") != "1" and datetime.now(timezone.utc) < YOUTUBE_PAUSE_UNTIL_UTC:
+        logger.info("YouTube upload paused until %s (72h cooldown; Facebook unaffected)", YOUTUBE_PAUSE_UNTIL_UTC.isoformat())
+        return "paused_72h"
 
     tr = requests.post(GOOGLE_TOKEN_URL, data={"client_id": cid, "client_secret": csec, "refresh_token": rt, "grant_type": "refresh_token"}, timeout=30)
     if not tr.ok:
