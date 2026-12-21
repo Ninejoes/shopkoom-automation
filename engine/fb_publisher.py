@@ -18,21 +18,29 @@ def post_first_comment(post_url_or_id: str, token: str, shopkoom_url: str = "", 
     url_link = (shopkoom_url or os.environ.get("SHOPKOOM_URL", "https://shopkoom.online")).strip()
     raw = post_url_or_id.strip().rstrip("/")
     pid = raw.split("/")[-1].split("?")[0].strip()
-    if pid and "_" not in pid and page_id:
-        pid = f"{page_id}_{pid}"
     if not (pid and token) or pid in ("published", "render_only", "skipped"):
         return "skipped"
-    try:
-        r = requests.post(
-            f"https://graph.facebook.com/{GRAPH_VERSION}/{pid}/comments",
-            data={"message": f"🔗 เช็กสเปกและเทียบราคาสินค้าได้ที่นี่เลยครับ: {url_link}", "access_token": token},
-            timeout=20,
-        )
-        if r.ok:
-            return str(r.json().get("id") or "commented")
-        logger.warning("First comment HTTP %s on %s: %s", r.status_code, pid, r.text[:250])
-    except Exception as exc:
-        logger.warning("First comment failed: %s", exc)
+    candidates = [pid]
+    if "_" not in pid and page_id:
+        candidates.insert(0, f"{page_id}_{pid}")
+    elif "_" in pid:
+        candidates.append(pid.split("_", 1)[1])
+    msg = f"🔗 เช็กสเปกและเทียบราคาสินค้าได้ที่นี่เลยครับ: {url_link}"
+    for attempt in range(3):
+        if attempt > 0:
+            time.sleep(6 * attempt)
+        for target_id in candidates:
+            try:
+                r = requests.post(
+                    f"https://graph.facebook.com/{GRAPH_VERSION}/{target_id}/comments",
+                    data={"message": msg, "access_token": token},
+                    timeout=20,
+                )
+                if r.ok:
+                    return str(r.json().get("id") or "commented")
+                logger.warning("First comment HTTP %s on %s (try %d): %s", r.status_code, target_id, attempt + 1, r.text[:200])
+            except Exception as exc:
+                logger.warning("First comment failed on %s: %s", target_id, exc)
     return "error"
 
 
