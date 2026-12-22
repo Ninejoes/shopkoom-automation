@@ -102,6 +102,41 @@ class ShopKoomTests(unittest.TestCase):
         self.assertEqual(cid, "c1")
         self.assertIn("https://shopkoom.online", mp.call_args.kwargs["data"]["message"])
 
+    def test_extract_product_media_never_mixes_related_products(self) -> None:
+        from engine.product_fetcher import _extract_product_media
+
+        # Real ShopKoom Next.js HTML mixes main product + related products' /media/products/ images
+        fake_html = (
+            '{"local_image":"/media/products/LZ-5517491894.webp",'
+            '"images":["/media/products/LZ-5517491894-g1.webp","/media/products/LZ-5517491894-g2.webp"],'
+            '"offers":[{"price_thb":4049}]}'
+            '{"local_image":"/media/products/SP-28523527594.webp","offers":[{"price_thb":199}]}'
+            '{"local_image":"/media/products/SP-29435515436.webp","offers":[{"price_thb":299}]}'
+            '/media/products/LZ-5517491894-koom-review.webp'
+        )
+        img, price, gallery = _extract_product_media(fake_html, fallback_img="")
+        self.assertEqual(img, "https://shopkoom.online/media/products/LZ-5517491894.webp")
+        self.assertEqual(price, "฿4,049")
+        self.assertEqual(
+            gallery,
+            [
+                "https://shopkoom.online/media/products/LZ-5517491894.webp",
+                "https://shopkoom.online/media/products/LZ-5517491894-g1.webp",
+                "https://shopkoom.online/media/products/LZ-5517491894-g2.webp",
+            ],
+        )
+
+        # Single-photo product must NOT pull in any unrelated related-product photos
+        single_html = (
+            '{"local_image":"/media/products/SP-411929.webp","offers":[{"price_thb":189}]}'
+            '{"local_image":"/media/products/SP-26876165547.webp","offers":[{"price_thb":99}]}'
+            '{"local_image":"/media/products/SP-27583603531.webp","offers":[{"price_thb":299}]}'
+        )
+        img2, price2, gallery2 = _extract_product_media(single_html, fallback_img="")
+        self.assertEqual(img2, "https://shopkoom.online/media/products/SP-411929.webp")
+        self.assertEqual(price2, "฿189")
+        self.assertEqual(gallery2, ["https://shopkoom.online/media/products/SP-411929.webp"])
+
 
 if __name__ == "__main__":
     unittest.main()

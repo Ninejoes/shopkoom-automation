@@ -148,11 +148,23 @@ def _fetch_product_page(product_url: str, timeout: int = 15) -> ShopKoomProduct 
     )
 
 
+def _extract_media_stem(path_or_url: str) -> str:
+    """Return canonical product media stem (e.g. 'LZ-5517491894' from '/media/products/LZ-5517491894-g1.webp')."""
+    m = re.search(r"/media/products/([A-Za-z]+-\d+)(?:-g\d+)?\.(?:webp|jpg|jpeg|png)", path_or_url or "")
+    if m:
+        return m.group(1)
+    m2 = re.search(r"/media/products/([^/?#\"'\\]+?)(?:-g\d+)?\.(?:webp|jpg|jpeg|png)", path_or_url or "")
+    if m2 and "-koom-" not in m2.group(1):
+        return m2.group(1)
+    return ""
+
+
 def _extract_product_media(raw_html: str, fallback_img: str) -> tuple[str, str, list[str]]:
     raw = raw_html.replace('\\"', '"')
     img_url = fallback_img
     price_text = ""
     gallery: list[str] = []
+    owner_stem = ""
 
     def _add_unique(path_or_url: str) -> None:
         if not path_or_url or "-koom-" in path_or_url:
@@ -161,23 +173,36 @@ def _extract_product_media(raw_html: str, fallback_img: str) -> tuple[str, str, 
         if full not in gallery:
             gallery.append(full)
 
+    # First local_image + offers block belongs strictly to THIS product (later ones are "related products")
     m = re.search(r'"local_image":"(/media/products/[^"]+)".*?"offers":\[(.*?)\]', raw, flags=re.DOTALL)
     if m:
-        _add_unique(m.group(1))
-        if "-koom-" not in m.group(1):
-            img_url = f"{BASE_URL}{m.group(1)}"
+        main_path = m.group(1)
+        if "-koom-" not in main_path:
+            owner_stem = _extract_media_stem(main_path)
+            _add_unique(main_path)
+            img_url = f"{BASE_URL}{main_path}"
         prices = [int(float(x)) for x in re.findall(r'"price_thb":\s*([0-9]+(?:\.[0-9]+)?)', m.group(2)) if float(x) >= 20]
         if prices:
             price_text = f"฿{min(prices):,}"
-    imgs = re.findall(r"(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", raw)
-    for path in imgs:
-        if "-koom-" in path:
-            continue
-        _add_unique(path)
-        if (not img_url or img_url == fallback_img) and "-g" not in path:
-            img_url = f"{BASE_URL}{path}"
-        if len(gallery) >= 4:
-            break
+
+    if not owner_stem and fallback_img and "-koom-" not in fallback_img:
+        owner_stem = _extract_media_stem(fallback_img)
+
+    # Strictly keep ONLY this exact product's own image & -gN gallery photos (NEVER related/recommended products!)
+    if owner_stem:
+        own_pat = re.compile(rf"^/media/products/{re.escape(owner_stem)}(?:-g\d+)?\.(?:webp|jpg|jpeg|png)$")
+        for path in re.findall(r"(/media/products/[^\"'\\ ]+\.(?:webp|jpg|jpeg|png))", raw):
+            if "-koom-" in path or not own_pat.match(path):
+                continue
+            _add_unique(path)
+            if (not img_url or img_url == fallback_img) and "-g" not in path:
+                img_url = f"{BASE_URL}{path}"
+            if len(gallery) >= 4:
+                break
+    elif not img_url and fallback_img and "-koom-" not in fallback_img:
+        _add_unique(fallback_img)
+        img_url = fallback_img
+
     if not img_url and gallery:
         img_url = gallery[0]
     return img_url, price_text, gallery[:4]
