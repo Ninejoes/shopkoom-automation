@@ -634,11 +634,25 @@ def synthesize_thai_voice(text: str, out_wav: Path) -> float:
                 raw_audio.unlink(missing_ok=True)
 
     mp3_path = out_wav.with_suffix(".mp3")
+    last_exc: Exception | None = None
+    for attempt, wait_s in enumerate((0.0, 2.5, 6.0, 12.0), start=1):
+        if wait_s:
+            time.sleep(wait_s)
+        try:
+            mp3_path.unlink(missing_ok=True)
 
-    async def _run() -> None:
-        await edge_tts.Communicate(text, VOICE_NAME, rate="+5%").save(str(mp3_path))
+            async def _run() -> None:
+                await edge_tts.Communicate(text, VOICE_NAME, rate="+5%").save(str(mp3_path))
 
-    asyncio.run(_run())
+            asyncio.run(asyncio.wait_for(_run(), timeout=25))
+            if mp3_path.exists() and mp3_path.stat().st_size > 200:
+                last_exc = None
+                break
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("ShopKoom Edge-TTS attempt %d/4 failed: %s", attempt, exc)
+    if last_exc is not None and not (mp3_path.exists() and mp3_path.stat().st_size > 200):
+        raise last_exc
     subprocess.run(["ffmpeg", "-y", "-i", str(mp3_path), "-ar", "44100", "-ac", "2", str(out_wav)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     mp3_path.unlink(missing_ok=True)
     dur = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(out_wav)], text=True).strip()
