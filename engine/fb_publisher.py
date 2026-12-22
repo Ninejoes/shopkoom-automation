@@ -14,33 +14,56 @@ logger = logging.getLogger(__name__)
 GRAPH_VERSION = "v27.0"
 
 
+def _resolve_latest_post_id(page_id: str, token: str) -> str:
+    if not (page_id and token):
+        return ""
+    try:
+        pr = requests.get(
+            f"https://graph.facebook.com/{GRAPH_VERSION}/{page_id}/posts",
+            params={"fields": "id", "limit": 1, "access_token": token},
+            timeout=15,
+        )
+        if pr.ok:
+            return str((pr.json().get("data") or [{}])[0].get("id") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
 def post_first_comment(post_url_or_id: str, token: str, shopkoom_url: str = "", page_id: str = "") -> str:
     url_link = (shopkoom_url or os.environ.get("SHOPKOOM_URL", "https://shopkoom.online")).strip()
     raw = post_url_or_id.strip().rstrip("/")
     pid = raw.split("/")[-1].split("?")[0].strip()
     if not (pid and token) or pid in ("published", "render_only", "skipped"):
         return "skipped"
-    candidates = [pid]
-    if "_" not in pid and page_id:
-        candidates.insert(0, f"{page_id}_{pid}")
-    elif "_" in pid:
-        candidates.append(pid.split("_", 1)[1])
+    # Graph API v27.0 rejects bare video/status IDs (#12); always prefer {page_id}_{post_id}.
+    if "_" in pid:
+        target_id = pid
+    elif page_id:
+        target_id = f"{page_id}_{pid}"
+    else:
+        target_id = pid
     msg = f"🔗 เช็กสเปกและเทียบราคาสินค้าได้ที่นี่เลยครับ: {url_link}"
-    for attempt in range(3):
+    tried_fallback = False
+    for attempt in range(4):
         if attempt > 0:
-            time.sleep(6 * attempt)
-        for target_id in candidates:
-            try:
-                r = requests.post(
-                    f"https://graph.facebook.com/{GRAPH_VERSION}/{target_id}/comments",
-                    data={"message": msg, "access_token": token},
-                    timeout=20,
-                )
-                if r.ok:
-                    return str(r.json().get("id") or "commented")
-                logger.warning("First comment HTTP %s on %s (try %d): %s", r.status_code, target_id, attempt + 1, r.text[:200])
-            except Exception as exc:
-                logger.warning("First comment failed on %s: %s", target_id, exc)
+            time.sleep(10 * attempt)
+        try:
+            r = requests.post(
+                f"https://graph.facebook.com/{GRAPH_VERSION}/{target_id}/comments",
+                data={"message": msg, "access_token": token},
+                timeout=20,
+            )
+            if r.ok:
+                return str(r.json().get("id") or "commented")
+            logger.warning("First comment HTTP %s on %s (try %d): %s", r.status_code, target_id, attempt + 1, r.text[:200])
+            if r.status_code == 400 and page_id and not tried_fallback and attempt >= 1:
+                latest_id = _resolve_latest_post_id(page_id, token)
+                if latest_id and latest_id != target_id:
+                    target_id = latest_id
+                    tried_fallback = True
+        except Exception as exc:
+            logger.warning("First comment failed on %s: %s", target_id, exc)
     return "error"
 
 
@@ -67,7 +90,7 @@ def publish_fb_photo_post(image_path: Path, post: ShopKoomPost) -> str:
     pid = r.json().get("post_id") or r.json().get("id") or ""
     fb_url = f"https://www.facebook.com/{pid}" if pid else "published"
     if fb_url.startswith("http"):
-        post_first_comment(fb_url, token, post.source_url)
+        post_first_comment(fb_url, token, post.source_url, page_id=page_id)
     return fb_url
 
 
@@ -133,16 +156,7 @@ def publish_fb_reel(video_path: Path, post: ShopKoomPost) -> str:
         vid = raw_pid
     pid = f"{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else (raw_pid or vid)
     fb_url = f"https://www.facebook.com/{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else f"https://www.facebook.com/{pid}"
-    time.sleep(5)
-    res = post_first_comment(fb_url, token, post.source_url, page_id=page_id)
-    if res == "error":
-        try:
-            pr = requests.get(f"https://graph.facebook.com/{GRAPH_VERSION}/{page_id}/posts", params={"fields": "id", "limit": 1, "access_token": token}, timeout=15)
-            latest_id = (pr.json().get("data") or [{}])[0].get("id")
-            if latest_id:
-                res = post_first_comment(str(latest_id), token, post.source_url, page_id=page_id)
-        except Exception:
-            pass
-    if res == "error" and vid:
-        post_first_comment(str(vid), token, post.source_url)
+    # Give Facebook ~18s to finish publishing the Reel object before posting the first comment
+    time.sleep(18)
+    post_first_comment(fb_url, token, post.source_url, page_id=page_id)
     return fb_url
