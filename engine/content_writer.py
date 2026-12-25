@@ -281,4 +281,15 @@ def select_next_shopkoom_post(
         if norm not in posted:
             return _episode_to_post(ep)
 
-    return _episode_to_post(SHOPKOOM_EPISODES[0])
+    # Rotate by least-recently-used instead of repeating SHOPKOOM_EPISODES[0] forever
+    recent_norms = [re.sub(r"\s+", "", t.lower())[:28] for t in (posted_titles or []) if t]
+    best_ep = SHOPKOOM_EPISODES[0]
+    best_pos = float("inf")
+    for ep in SHOPKOOM_EPISODES:
+        norm = re.sub(r"\s+", "", ep["title"].lower())[:28]
+        # Higher index in recent_norms means more recently posted; pick oldest (or absent)
+        last_idx = max((i for i, rn in enumerate(recent_norms) if rn == norm), default=-1)
+        if last_idx < best_pos:
+            best_pos = last_idx
+            best_ep = ep
+    return _episode_to_post(best_ep)
