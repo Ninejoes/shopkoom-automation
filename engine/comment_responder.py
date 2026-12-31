@@ -55,7 +55,7 @@ def generate_reply(post_excerpt: str, comment_text: str, name: str, api_key: str
                         return rep
             except Exception:
                 pass
-    return f"ขอบคุณครับคุณ{name}! สามารถกดเช็กสเปกและเทียบราคาล่าสุดได้ที่ลิงก์ในคอมเมนต์แรก หรือพิมพ์รุ่นที่ใช้อยู่ให้ช่วยดูได้เลยนะครับ"
+    return f"ขอบคุณครับคุณ{name}! ถ้าอยากช่วยเทียบสเปกหรือรุ่นไหนให้คุ้มกับงบ พิมพ์รายละเอียดที่ใช้อยู่ไว้ได้เลยนะครับ"
 
 
 def process_pending_comments(*, replied_path: Path | None = None, dry_run: bool = False) -> dict[str, Any]:
